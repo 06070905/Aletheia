@@ -332,7 +332,6 @@ function makeDefaultState() {
       partnerMomentSentences: 2,
       memoryChance: 35,
       partnerShopChance: 20,
-      keepAlive: true,
     },
     mail: {
       letters: [],
@@ -609,6 +608,7 @@ function ensureState() {
   for (const [key, value] of Object.entries(defaults.settings)) {
     if (S.settings[key] === undefined) S.settings[key] = value;
   }
+  delete S.settings.keepAlive;
 
   S.mail = S.mail || {};
   S.mail.settings = S.mail.settings || {};
@@ -721,9 +721,6 @@ const ui = {
   momentTimer: null,
   patTimer: null,
   statusTimer: null,
-  keepAliveTimer: null,
-  keepAliveWorker: null,
-  wakeLock: null,
   sheetCloseTimer: null,
   draft: "",
   quoteId: null,
@@ -999,6 +996,7 @@ function notify(title, body, tag = "mengjian") {
 
 async function registerNotificationWorker() {
   if (!navigator.serviceWorker?.register) return;
+  if (!/^https?:$/.test(location.protocol)) return;
   try {
     await navigator.serviceWorker.register("sw.js");
   } catch (error) {
@@ -5014,24 +5012,32 @@ function keysBetween(startKey, endKey) {
 function isPeriodKey(key) {
   if (!key) return false;
   const today = dateKey();
+  let hasRange = false;
   for (const range of periodRanges()) {
     if (!range.start) continue;
+    hasRange = true;
     const end = range.end || today;
     if (key >= range.start && key <= end) return true;
   }
+  // 只要存在经期记录，就以区间为准，避免结束后的旧标记继续显示“经期中”。
+  if (hasRange) return false;
   return Boolean(S.calendar.entries[key]?.period);
 }
 
 function periodKeys() {
   const keys = new Set();
   const today = dateKey();
+  let hasRange = false;
   for (const range of periodRanges()) {
     if (!range.start) continue;
+    hasRange = true;
     const end = range.end || today;
     for (const key of keysBetween(range.start, end)) keys.add(key);
   }
-  for (const [key, entry] of Object.entries(S.calendar.entries)) {
-    if (entry?.period) keys.add(key);
+  if (!hasRange) {
+    for (const [key, entry] of Object.entries(S.calendar.entries)) {
+      if (entry?.period) keys.add(key);
+    }
   }
   return Array.from(keys).sort();
 }
@@ -6153,10 +6159,6 @@ function renderSettingsApp() {
               <div class="range-block-head"><span class="row-label">对方购物概率</span><span class="range-value" id="partnerShopChanceValue">${settings.partnerShopChance}%</span></div>
               <input class="range" id="partnerShopChanceRange" type="range" min="0" max="100" step="1" value="${settings.partnerShopChance}">
             </div>
-            <div class="toggle-row">
-              <div class="toggle-copy"><div class="toggle-title">后台保持</div></div>
-              <button class="toggle ${settings.keepAlive ? "on" : ""}" data-settings-toggle="keepAlive"></button>
-            </div>
             <div class="setting-field-row">
               <span class="row-label">在一起</span>
               <input class="input wide" id="togetherSinceInput" type="date" value="${escapeAttr(S.profile.togetherSince || dateKey())}">
@@ -6259,10 +6261,6 @@ function bindSettingsApp() {
         }
         scheduleProactiveChat();
       }
-      if (key === "keepAlive") {
-        if (value) startKeepAlive();
-        else stopKeepAlive();
-      }
       saveState();
     });
   });
@@ -6280,6 +6278,7 @@ function bindSettingsApp() {
       }
       notifyToggle.classList.toggle("on", S.settings.notify);
       saveState();
+      syncProactiveNotification();
     });
   }
 
@@ -6880,6 +6879,7 @@ function scheduleProactiveChat() {
   clearTimeout(ui.proactiveTimer);
   if (!S.settings.proactiveEnabled) {
     S.chat.nextProactiveAt = null;
+    syncProactiveNotification();
     return;
   }
   if (!S.chat.nextProactiveAt) {
@@ -6888,6 +6888,50 @@ function scheduleProactiveChat() {
   }
   const wait = Math.max(900, S.chat.nextProactiveAt - Date.now());
   ui.proactiveTimer = setTimeout(fireProactiveChat, wait);
+  syncProactiveNotification();
+}
+
+function proactiveNotificationBodies() {
+  const cards = availableCards()
+    .map((card) => normalizeText(card.text).slice(0, 90))
+    .filter(Boolean);
+  if (!cards.length) return ["想你了，等你回来。"];
+  return sample(cards, Math.min(4, cards.length));
+}
+
+function syncProactiveNotification() {
+  const bridge = window.DreamNotify;
+  if (!bridge) return;
+  const enabled = S.settings.notify
+    && S.settings.proactiveEnabled
+    && ("Notification" in window)
+    && Notification.permission === "granted";
+  if (!enabled || document.visibilityState !== "hidden" || !S.chat.nextProactiveAt) {
+    bridge.clear();
+    return;
+  }
+  let dueAt = Number(S.chat.nextProactiveAt) + 3 * 60000;
+  if (!Number.isFinite(dueAt)) {
+    bridge.clear();
+    return;
+  }
+  if (isQuietNow(dueAt)) dueAt = nextQuietEnd(dueAt) + randInt(5, 15) * 60000;
+  if (dueAt <= Date.now()) {
+    bridge.clear();
+    return;
+  }
+  const bodies = proactiveNotificationBodies();
+  bridge.schedule({
+    at: dueAt,
+    title: S.profile.partnerName || "他",
+    body: bodies[0],
+    bodies,
+    minMinutes: Math.max(1, Number(S.settings.proactiveMin) || 25),
+    maxMinutes: Math.max(1, Number(S.settings.proactiveMax) || 70),
+    quietEnabled: Boolean(S.settings.quietEnabled),
+    quietStart: S.settings.quietStart || "23:30",
+    quietEnd: S.settings.quietEnd || "07:30",
+  });
 }
 
 function fireProactiveChat() {
@@ -9294,17 +9338,6 @@ function sendTestToChat(test) {
    Keep alive & status ticker
    ========================================================= */
 
-function requestWakeLock() {
-  if (!S.settings.keepAlive) return;
-  if (!navigator.wakeLock?.request) return;
-  navigator.wakeLock.request("screen").then((lock) => {
-    ui.wakeLock = lock;
-    lock.addEventListener("release", () => {
-      ui.wakeLock = null;
-    });
-  }).catch(() => {});
-}
-
 function catchUpTimers() {
   const now = Date.now();
   if (S.chat.pendingReply && Number(S.chat.pendingReply.dueAt) <= now) {
@@ -9330,47 +9363,6 @@ function catchUpTimers() {
   }
   checkCalendarProactive();
 }
-
-function startKeepAlive() {
-  if (!S.settings.keepAlive) return;
-  requestWakeLock();
-  if (!ui.keepAliveWorker && window.Worker && window.Blob && window.URL) {
-    try {
-      const source = "let t=null;onmessage=e=>{if(e.data==='start'){clearInterval(t);t=setInterval(()=>postMessage('tick'),15000)}else{clearInterval(t);t=null}}";
-      const blob = new Blob([source], { type: "text/javascript" });
-      ui.keepAliveWorker = new Worker(URL.createObjectURL(blob));
-      ui.keepAliveWorker.onmessage = () => catchUpTimers();
-      ui.keepAliveWorker.postMessage("start");
-    } catch (error) {
-      ui.keepAliveWorker = null;
-    }
-  }
-  clearInterval(ui.keepAliveTimer);
-  ui.keepAliveTimer = setInterval(() => {
-    scheduleProactiveChat();
-    scheduleMailTimers();
-    scheduleMomentTimers();
-    schedulePatTimer();
-    schedulePartnerMoments();
-    scheduleShopPartner();
-    if (document.visibilityState === "visible") requestWakeLock();
-  }, 60000);
-}
-
-function stopKeepAlive() {
-  clearInterval(ui.keepAliveTimer);
-  ui.keepAliveTimer = null;
-  if (ui.keepAliveWorker) {
-    try { ui.keepAliveWorker.postMessage("stop"); ui.keepAliveWorker.terminate(); } catch (error) {}
-    ui.keepAliveWorker = null;
-  }
-  if (ui.wakeLock) {
-    try { ui.wakeLock.release(); } catch (error) {}
-    ui.wakeLock = null;
-  }
-}
-
-
 
 async function init() {
   if (ui.booted) return;
@@ -9407,16 +9399,15 @@ async function init() {
   scheduleShopPartner();
   checkCalendarProactive();
   registerNotificationWorker();
-  if (S.settings.keepAlive) startKeepAlive();
 
   setTimeout(showDailyReminder, 1500);
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
       catchUpTimers();
-      if (S.settings.keepAlive) requestWakeLock();
       if (currentApp() === "chat") refreshChatStatusLine();
     }
+    syncProactiveNotification();
   });
 
   if (window.matchMedia) {
