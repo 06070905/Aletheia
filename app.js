@@ -998,7 +998,11 @@ async function registerNotificationWorker() {
   if (!navigator.serviceWorker?.register) return;
   if (!/^https?:$/.test(location.protocol)) return;
   try {
-    await navigator.serviceWorker.register("sw.js");
+    if (window.DreamNotify?.register) {
+      await window.DreamNotify.register();
+      return;
+    }
+    await navigator.serviceWorker.register("sw.js", { scope: "./", updateViaCache: "none" });
   } catch (error) {
     console.warn("Service worker unavailable", error);
   }
@@ -6278,6 +6282,7 @@ function bindSettingsApp() {
       }
       notifyToggle.classList.toggle("on", S.settings.notify);
       saveState();
+      if (S.settings.notify) registerNotificationWorker();
       syncProactiveNotification();
     });
   }
@@ -9398,7 +9403,7 @@ async function init() {
   schedulePartnerMoments();
   scheduleShopPartner();
   checkCalendarProactive();
-  registerNotificationWorker();
+  if (S.settings.notify) registerNotificationWorker();
 
   setTimeout(showDailyReminder, 1500);
 

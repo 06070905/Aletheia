@@ -1,13 +1,8 @@
 const NOTIFY_CACHE = "mengjian-notify-v1";
 const NOTIFY_KEY = new URL("./__mengjian_notify__", self.location.href).href;
 
-self.addEventListener("install", (event) => {
-  self.skipWaiting();
-});
-
-self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
-});
+// 不在 install/activate 阶段强制接管页面。新版本会等待旧页面关闭后自然生效，
+// 避免更新 Service Worker 时当前页面被突然重新控制。
 
 async function readSchedule() {
   try {
@@ -131,13 +126,13 @@ self.addEventListener("message", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = event.notification.data?.url || "./";
+  const target = event.notification.data?.url || self.registration.scope;
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
         if ("focus" in client) return client.focus();
       }
-      if (self.clients.openWindow) return self.clients.openWindow(target);
+      if (self.clients.openWindow) return self.clients.openWindow(target || self.registration.scope);
       return undefined;
     })
   );

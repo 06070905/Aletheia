@@ -140,6 +140,7 @@ svg {
 .stage {
   position: relative;
   width: 100%;
+  height: 100vh;
   height: 100dvh;
   display: flex;
   align-items: center;
@@ -162,6 +163,7 @@ svg {
 .phone {
   position: relative;
   width: min(100vw, 440px);
+  height: 100vh;
   height: 100dvh;
   overflow: hidden;
   background: var(--bg);
@@ -171,6 +173,7 @@ svg {
 
 @media (min-width: 720px) {
   .phone {
+    height: min(930px, calc(100vh - 44px));
     height: min(930px, calc(100dvh - 44px));
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 42px;

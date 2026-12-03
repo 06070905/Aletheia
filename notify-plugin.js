@@ -10,7 +10,8 @@
   const CACHE_NAME = "mengjian-notify-v1";
   const CACHE_KEY = new URL("./__mengjian_notify__", location.href).href;
   const TAGS = ["mengjian-proactive"];
-  let registrationPromise = null;
+  let lookupPromise = null;
+  let registerPromise = null;
   let periodicRegistered = false;
   let queue = Promise.resolve();
 
@@ -26,27 +27,36 @@
 
   function getRegistration() {
     if (!hasWorker()) return Promise.resolve(null);
-    if (!registrationPromise) {
-      registrationPromise = navigator.serviceWorker.getRegistration()
+    if (!lookupPromise) {
+      lookupPromise = navigator.serviceWorker.getRegistration()
         .then((registration) => registration || null)
         .catch(() => null);
     }
-    return registrationPromise;
+    return lookupPromise;
   }
 
-  async function ensureWorker() {
-    if (!hasWorker()) return null;
-    try {
-      const registration = await navigator.serviceWorker.register("sw.js");
-      await Promise.race([
-        navigator.serviceWorker.ready,
-        new Promise((resolve) => setTimeout(resolve, 2500)),
-      ]);
-      registrationPromise = Promise.resolve(registration);
-      return registration;
-    } catch (error) {
-      return getRegistration();
-    }
+  function ensureWorker() {
+    if (!hasWorker()) return Promise.resolve(null);
+    if (registerPromise) return registerPromise;
+    registerPromise = (async () => {
+      try {
+        const existing = await getRegistration();
+        if (existing) return existing;
+        const registration = await navigator.serviceWorker.register("sw.js", {
+          scope: "./",
+          updateViaCache: "none",
+        });
+        await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise((resolve) => setTimeout(resolve, 2500)),
+        ]);
+        lookupPromise = Promise.resolve(registration);
+        return registration;
+      } catch (error) {
+        return getRegistration();
+      }
+    })();
+    return registerPromise;
   }
 
   async function writeSchedule(data) {
