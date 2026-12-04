@@ -143,6 +143,11 @@ const ACCENTS = ["#b57f88", "#8d9a8d", "#b19a67", "#8e8aa8", "#7f8c99", "#a86f6f
 const SEPARATORS = [" · ", " / ", " — ", "，", "。", "…", " ~ ", " ﹒ "];
 const STORAGE_KEY = "mengjian.dream.phone.v1";
 const STORAGE_META_KEY = `${STORAGE_KEY}.meta`;
+const CHAT_STORAGE_KEY = `${STORAGE_KEY}.chat`;
+const DEFAULT_CARD_ID_PREFIX = "c_default_";
+const DEFAULT_CARD_GROUPS = new Set(["g_daily", "g_miss", "g_night"]);
+const BUILTIN_GROUP_NAMES = new Set(["日常", "想念", "夜谈"]);
+const DEFAULT_WHISPER_PREFIX = "w_default_";
 const GROUPED_CARD_TYPES = new Set(["text", "kaomoji", "emoji", "sticker"]);
 let autoCompressRunning = false;
 let lastAutoCompressAt = 0;
@@ -255,7 +260,7 @@ function makeDefaultState() {
       showPartnerAvatar: true,
       showUserName: true,
       showUserAvatar: true,
-      showTimestamps: false,
+      showTimestamps: true,
       showRead: true,
       readStyle: "text",
       readText: "已读",
@@ -439,23 +444,41 @@ function deepMerge(base, incoming) {
   return incoming === undefined || incoming === null ? base : incoming;
 }
 
-function loadState() {
+function readChatBackup() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const metaStamp = Number(localStorage.getItem(STORAGE_META_KEY)) || 0;
-    if (!raw) {
-      const base = makeDefaultState();
-      base.savedAt = metaStamp;
-      return base;
-    }
+    const raw = localStorage.getItem(CHAT_STORAGE_KEY);
+    if (!raw) return null;
     const parsed = JSON.parse(raw);
-    const merged = deepMerge(makeDefaultState(), parsed);
-    merged.savedAt = Math.max(Number(merged.savedAt) || 0, metaStamp);
-    return merged;
+    if (!Array.isArray(parsed?.messages)) return null;
+    return {
+      savedAt: Number(parsed.savedAt) || 0,
+      messages: parsed.messages,
+    };
+  } catch (error) {
+    return null;
+  }
+}
+
+function loadState() {
+  let metaStamp = 0;
+  let parsed = null;
+  try {
+    metaStamp = Number(localStorage.getItem(STORAGE_META_KEY)) || 0;
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) parsed = JSON.parse(raw);
   } catch (error) {
     console.warn("Unable to read saved state", error);
-    return makeDefaultState();
   }
+
+  const merged = deepMerge(makeDefaultState(), parsed || {});
+  merged.savedAt = Math.max(Number(merged.savedAt) || 0, metaStamp);
+  const chatBackup = readChatBackup();
+  if (chatBackup && chatBackup.savedAt >= merged.savedAt) {
+    merged.chat = merged.chat || {};
+    merged.chat.messages = chatBackup.messages;
+    merged.savedAt = Math.max(merged.savedAt, chatBackup.savedAt);
+  }
+  return merged;
 }
 
 let S = loadState();
@@ -536,7 +559,7 @@ function ensureState() {
     for (const card of extras) {
       const key = `${card.type}::${normalizeText(card.text)}`;
       if (existing.has(key)) continue;
-      S.cards.cards.push({ ...card, id: uid("c"), groupId: "", createdAt: Date.now() });
+      S.cards.cards.push({ ...card, id: uid("c"), groupId: "", createdAt: Date.now(), builtin: true });
       existing.add(key);
     }
     S.cards.seededV2 = true;
@@ -549,7 +572,7 @@ function ensureState() {
       if (!extraTypes.includes(card.type) || presentTypes.has(card.type)) continue;
       const key = `${card.type}::${normalizeText(card.text)}`;
       if (existingTexts.has(key)) continue;
-      S.cards.cards.push({ ...card, id: uid("c"), groupId: "", createdAt: Date.now() });
+      S.cards.cards.push({ ...card, id: uid("c"), groupId: "", createdAt: Date.now(), builtin: true });
       existingTexts.add(key);
     }
     S.cards.seededV3 = true;
@@ -560,7 +583,7 @@ function ensureState() {
       if (!["emotion", "intent"].includes(card.type)) continue;
       const key = `${card.type}::${normalizeText(card.text)}`;
       if (existing.has(key)) continue;
-      S.cards.cards.push({ ...card, id: uid("c"), groupId: "", createdAt: Date.now() });
+      S.cards.cards.push({ ...card, id: uid("c"), groupId: "", createdAt: Date.now(), builtin: true });
       existing.add(key);
     }
     S.cards.cards.forEach((card) => {
@@ -590,7 +613,10 @@ function ensureState() {
     if (typeof card.note !== "string") card.note = "";
   });
   for (const scope of ["text", "kaomoji", "emoji", "sticker"]) {
-    if (!S.cards.groups.some((group) => (group.scope || "text") === scope)) ensureGroup("日常", scope);
+    if (!S.cards.groups.some((group) => (group.scope || "text") === scope)) {
+      const group = ensureGroup("日常", scope);
+      group.builtin = true;
+    }
   }
 
   S.chat = S.chat || {};
@@ -701,6 +727,10 @@ function ensureState() {
   if (typeof S.reminders.lastShownDate !== "string") S.reminders.lastShownDate = "";
 
   S.appearance = deepMerge(defaults.appearance, S.appearance || {});
+  if (!S.appearance.timestampsMigrated) {
+    S.appearance.showTimestamps = true;
+    S.appearance.timestampsMigrated = true;
+  }
   decorateChatMeters();
   roomDayTick();
 }
@@ -1195,10 +1225,23 @@ async function compressAllImages(options = {}) {
 function saveState(options = {}) {
   const stamp = !options || options.stamp !== false;
   if (stamp) S.savedAt = Date.now();
+  const savedAt = Number(S.savedAt) || Date.now();
+
+  // 先单独保存对话。主状态可能因为图片过多而写入失败，
+  // 但对话数据体积更小，优先落盘可以避免聊天记录整段丢失。
+  try {
+    localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify({
+      savedAt,
+      messages: Array.isArray(S.chat?.messages) ? S.chat.messages : [],
+    }));
+  } catch (error) {
+    console.warn("Unable to save chat backup", error);
+  }
+
   const payload = JSON.stringify(S);
   try {
     localStorage.setItem(STORAGE_KEY, payload);
-    localStorage.setItem(STORAGE_META_KEY, String(S.savedAt || 0));
+    localStorage.setItem(STORAGE_META_KEY, String(savedAt));
   } catch (error) {
     console.warn("Unable to save state in localStorage", error);
     if (!autoCompressRunning && Date.now() - lastAutoCompressAt > 60000) {
@@ -2332,7 +2375,7 @@ function messageHTML(message) {
   }
 
   const metaParts = [];
-  if (S.appearance.showTimestamps) metaParts.push(`<span>${formatTime(message.timestamp)}</span>`);
+  if (S.appearance.showTimestamps && message.timestamp) metaParts.push(`<span>${formatTime(message.timestamp)}</span>`);
   const readMark = renderReadMark(message);
   if (readMark) metaParts.push(readMark);
   const meta = metaParts.length ? `<div class="msg-meta">${metaParts.join("")}</div>` : "";
@@ -6066,6 +6109,10 @@ function renderSettingsApp() {
               <input class="range" id="readIgnoreChanceRange" type="range" min="0" max="100" step="1" value="${settings.readIgnoreChance}">
             </div>
             <div class="toggle-row">
+              <div class="toggle-copy"><div class="toggle-title">消息时间</div></div>
+              <button class="toggle ${S.appearance.showTimestamps ? "on" : ""}" id="settingsTimestampToggle"></button>
+            </div>
+            <div class="toggle-row">
               <div class="toggle-copy"><div class="toggle-title">系统通知</div></div>
               <button class="toggle ${settings.notify ? "on" : ""}" id="notifyToggle"></button>
             </div>
@@ -6268,6 +6315,15 @@ function bindSettingsApp() {
       saveState();
     });
   });
+
+  const timestampToggle = $("#settingsTimestampToggle");
+  if (timestampToggle) {
+    timestampToggle.addEventListener("click", () => {
+      S.appearance.showTimestamps = !S.appearance.showTimestamps;
+      timestampToggle.classList.toggle("on", S.appearance.showTimestamps);
+      saveState();
+    });
+  }
 
   const notifyToggle = $("#notifyToggle");
   if (notifyToggle) {
@@ -6814,14 +6870,198 @@ function bindAppearanceApp() {
    Data import / export / reset
    ========================================================= */
 
+function cleanCalendarEntries(entries) {
+  const out = {};
+  if (!isObject(entries)) return out;
+  for (const [key, entry] of Object.entries(entries)) {
+    if (!isObject(entry)) continue;
+    const schedules = Array.isArray(entry.schedules)
+      ? entry.schedules.filter((item) => item && typeof item.text === "string")
+      : [];
+    const mood = typeof entry.mood === "string" ? entry.mood : "";
+    if (!schedules.length && !mood) continue;
+    out[key] = { schedules, mood };
+  }
+  return out;
+}
+
+function cardSignature(card) {
+  const type = card?.type || "text";
+  if (type === "sticker") return `sticker::${card.image || normalizeText(card.text)}`;
+  return `${type}::${normalizeText(card?.text)}`;
+}
+
+function builtinCardSignatures() {
+  return new Set(makeDefaultState().cards.cards.map(cardSignature));
+}
+
+function isBuiltinCard(card, signatures) {
+  if (!card) return true;
+  if (card.builtin === true) return true;
+  if (String(card.id || "").startsWith(DEFAULT_CARD_ID_PREFIX)) return true;
+  return (signatures || builtinCardSignatures()).has(cardSignature(card));
+}
+
+function isBuiltinGroup(group) {
+  if (!group) return true;
+  if (group.builtin === true) return true;
+  if (DEFAULT_CARD_GROUPS.has(group.id)) return true;
+  const scope = group.scope || "text";
+  return GROUPED_CARD_TYPES.has(scope) && BUILTIN_GROUP_NAMES.has(normalizeText(group.name));
+}
+
+function collectUserData() {
+  const settings = { ...S.settings };
+  delete settings.notify;
+  delete settings.keepAlive;
+  const builtinSignatures = builtinCardSignatures();
+  return {
+    profile: { ...S.profile },
+    appearance: { ...S.appearance },
+    settings,
+    home: {
+      order: S.home.order,
+      pages: S.home.pages,
+      page: S.home.page,
+      modulePage: S.home.modulePage,
+      moduleOrder: S.home.moduleOrder,
+      phrase: S.home.phrase,
+    },
+    cards: {
+      groups: (S.cards.groups || []).filter((group) => !isBuiltinGroup(group)),
+      cards: (S.cards.cards || []).filter((card) => !isBuiltinCard(card, builtinSignatures)),
+    },
+    chat: { messages: S.chat.messages },
+    mail: {
+      letters: S.mail.letters,
+      settings: S.mail.settings,
+    },
+    ledger: {
+      balance: S.ledger.balance,
+      transactions: S.ledger.transactions,
+    },
+    calendar: {
+      entries: cleanCalendarEntries(S.calendar.entries),
+      anniversaries: S.calendar.anniversaries,
+      periods: S.calendar.periods,
+    },
+    gifts: { items: S.gifts.items },
+    entertainment: {
+      tests: S.entertainment.tests,
+      surveys: S.entertainment.surveys,
+    },
+    moments: {
+      background: S.moments.background,
+      posts: S.moments.posts,
+    },
+    memories: { items: S.memories.items },
+    shop: {
+      custom: S.shop.custom,
+      cart: S.shop.cart,
+      orders: S.shop.orders,
+    },
+    homeRoom: {
+      colors: S.homeRoom.colors,
+      whispers: (S.homeRoom.whispers || []).filter((item) => !String(item.id || "").startsWith(DEFAULT_WHISPER_PREFIX)),
+      deepChat: S.homeRoom.deepChat,
+    },
+  };
+}
+
+function buildImportedState(source) {
+  const next = makeDefaultState();
+  const builtinSignatures = builtinCardSignatures();
+  if (isObject(source.profile)) next.profile = deepMerge(next.profile, source.profile);
+  if (isObject(source.appearance)) next.appearance = deepMerge(next.appearance, source.appearance);
+  if (isObject(source.settings)) {
+    next.settings = deepMerge(next.settings, source.settings);
+    delete next.settings.notify;
+    delete next.settings.keepAlive;
+  }
+  if (isObject(source.home)) {
+    const home = {};
+    for (const key of ["order", "pages", "page", "modulePage", "moduleOrder", "phrase"]) {
+      if (key in source.home) home[key] = source.home[key];
+    }
+    next.home = deepMerge(next.home, home);
+  }
+  if (isObject(source.cards)) {
+    if (Array.isArray(source.cards.groups)) {
+      const existingGroups = new Set(next.cards.groups.map((group) => group.id));
+      source.cards.groups
+        .filter((group) => group && group.id && !isBuiltinGroup(group) && !existingGroups.has(group.id))
+        .forEach((group) => {
+          next.cards.groups.push(group);
+          existingGroups.add(group.id);
+        });
+    }
+    if (Array.isArray(source.cards.cards)) {
+      const existingCards = new Set(next.cards.cards.map((card) => card.id));
+      source.cards.cards
+        .filter((card) => card && card.id && !isBuiltinCard(card, builtinSignatures) && !existingCards.has(card.id))
+        .forEach((card) => {
+          next.cards.cards.push(card);
+          existingCards.add(card.id);
+        });
+    }
+  }
+  if (isObject(source.chat) && Array.isArray(source.chat.messages)) {
+    next.chat.messages = source.chat.messages;
+  }
+  if (isObject(source.mail)) {
+    if (Array.isArray(source.mail.letters)) next.mail.letters = source.mail.letters;
+    if (isObject(source.mail.settings)) next.mail.settings = deepMerge(next.mail.settings, source.mail.settings);
+  }
+  if (isObject(source.ledger)) {
+    if (Number.isFinite(Number(source.ledger.balance))) next.ledger.balance = Number(source.ledger.balance);
+    if (Array.isArray(source.ledger.transactions)) next.ledger.transactions = source.ledger.transactions;
+  }
+  if (isObject(source.calendar)) {
+    next.calendar.entries = cleanCalendarEntries(source.calendar.entries);
+    if (Array.isArray(source.calendar.anniversaries)) next.calendar.anniversaries = source.calendar.anniversaries;
+    if (Array.isArray(source.calendar.periods)) next.calendar.periods = source.calendar.periods;
+  }
+  if (isObject(source.gifts) && Array.isArray(source.gifts.items)) next.gifts.items = source.gifts.items;
+  if (isObject(source.entertainment)) {
+    if (Array.isArray(source.entertainment.tests)) next.entertainment.tests = source.entertainment.tests;
+    if (Array.isArray(source.entertainment.surveys)) next.entertainment.surveys = source.entertainment.surveys;
+  }
+  if (isObject(source.moments)) {
+    if (typeof source.moments.background === "string") next.moments.background = source.moments.background;
+    if (Array.isArray(source.moments.posts)) next.moments.posts = source.moments.posts;
+  }
+  if (isObject(source.memories) && Array.isArray(source.memories.items)) next.memories.items = source.memories.items;
+  if (isObject(source.shop)) {
+    if (Array.isArray(source.shop.custom)) next.shop.custom = source.shop.custom;
+    if (Array.isArray(source.shop.cart)) next.shop.cart = source.shop.cart;
+    if (Array.isArray(source.shop.orders)) next.shop.orders = source.shop.orders;
+  }
+  if (isObject(source.homeRoom)) {
+    if (isObject(source.homeRoom.colors)) next.homeRoom.colors = deepMerge(next.homeRoom.colors, source.homeRoom.colors);
+    if (Array.isArray(source.homeRoom.whispers)) {
+      const existingWhispers = new Set(next.homeRoom.whispers.map((item) => item.id));
+      source.homeRoom.whispers
+        .filter((item) => item && item.id && !String(item.id).startsWith(DEFAULT_WHISPER_PREFIX) && !existingWhispers.has(item.id))
+        .forEach((item) => {
+          next.homeRoom.whispers.push(item);
+          existingWhispers.add(item.id);
+        });
+    }
+    if (Array.isArray(source.homeRoom.deepChat)) next.homeRoom.deepChat = source.homeRoom.deepChat;
+  }
+  return next;
+}
+
 function exportAllData() {
   const payload = {
-    ...S,
+    format: "mengjian-user-data",
+    version: 3,
     exportedAt: new Date().toISOString(),
     source: "梦间",
+    data: collectUserData(),
   };
-  downloadFile(`梦间-全部数据-${dateKey()}.json`, JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
-  toast("已导出全部数据");
+  downloadFile(`梦间-用户数据-${dateKey()}.json`, JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
+  toast("已导出用户数据");
 }
 
 function importAllData() {
@@ -6830,8 +7070,9 @@ function importAllData() {
       try {
         const parsed = JSON.parse(text);
         if (!isObject(parsed)) throw new Error("invalid");
-        showConfirm("导入全部数据", "当前所有内容会被导入的数据覆盖。", "导入", async () => {
-          const merged = deepMerge(makeDefaultState(), parsed);
+        const source = isObject(parsed.data) ? parsed.data : parsed;
+        showConfirm("导入用户数据", "当前对话、字卡和用户设置会被导入的数据覆盖。", "导入", async () => {
+          const merged = buildImportedState(source);
           merged.savedAt = Date.now();
           S = merged;
           ensureState();
@@ -6842,7 +7083,7 @@ function importAllData() {
           renderHome();
           if (currentApp()) renderApp();
           closeSheet();
-          toast("已导入全部数据");
+          toast("已导入用户数据");
         });
       } catch (error) {
         toast("文件无法读取");
@@ -6856,6 +7097,7 @@ function resetAllData() {
     try {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(STORAGE_META_KEY);
+      localStorage.removeItem(CHAT_STORAGE_KEY);
     } catch (error) {}
     try {
       if (window.indexedDB) indexedDB.deleteDatabase("mengjian-dream-phone");
@@ -8037,23 +8279,7 @@ function roomSVG() {
         <rect x="286" y="230" width="30" height="8" rx="3" fill="#8a5c3d"/>
       </g>
 
-      <g class="room-furniture" data-furniture="sofa">
-        <ellipse cx="88" cy="306" rx="64" ry="7" fill="#6b4a34" opacity="0.2"/>
-        <rect x="26" y="238" width="126" height="70" rx="18" fill="#b87480"/>
-        <rect x="30" y="242" width="118" height="62" rx="15" fill="#e2a3ae"/>
-        <rect x="34" y="243" width="110" height="15" rx="7" fill="#d58e9b"/>
-        <rect x="34" y="243" width="110" height="4" rx="2" fill="#efc0c8"/>
-        <rect x="35" y="258" width="49" height="42" rx="10" fill="#f2c4cb"/>
-        <rect x="88" y="258" width="49" height="42" rx="10" fill="#edb6bf"/>
-        <rect x="30" y="246" width="11" height="57" rx="5" fill="#d58e9b"/>
-        <rect x="137" y="246" width="11" height="57" rx="5" fill="#d58e9b"/>
-        <rect x="112" y="272" width="27" height="27" rx="8" fill="#c8d8e6"/>
-        <rect x="116" y="276" width="19" height="4" rx="2" fill="#e4eef7"/>
-        <rect x="39" y="265" width="41" height="3" rx="1" fill="#e3a8b3" opacity="0.7"/>
-        <rect x="93" y="265" width="40" height="3" rx="1" fill="#dda0ac" opacity="0.7"/>
-      </g>
-
-      <g class="room-furniture" data-furniture="table">
+      <g class="room-furniture" data-furniture="table" transform="translate(-113 47)">
         <ellipse cx="204" cy="265" rx="50" ry="7" fill="#6b4a34" opacity="0.18"/>
         <rect x="154" y="192" width="100" height="68" rx="17" fill="#6f4636"/>
         <rect x="158" y="196" width="92" height="60" rx="14" fill="url(#roomWood)"/>
@@ -8065,7 +8291,7 @@ function roomSVG() {
         <rect x="160" y="198" width="88" height="4" rx="2" fill="#e7c79e" opacity="0.6"/>
       </g>
 
-      <g class="room-furniture" data-furniture="cups">
+      <g class="room-furniture" data-furniture="cups" transform="translate(-113 47)">
         <ellipse cx="186" cy="220" rx="13" ry="12" fill="#f7ecdf"/>
         <circle cx="186" cy="220" r="9" fill="#e8a7b4"/>
         <circle cx="186" cy="220" r="5.5" fill="#9a5f52"/>
@@ -8105,14 +8331,14 @@ function roomSVG() {
         <rect x="142" y="211" width="7" height="2" rx="1" fill="#9fb7d6"/>
       </g>
 
-      <g class="room-furniture" data-furniture="beanbagPink">
+      <g class="room-furniture" data-furniture="beanbagPink" transform="translate(22 -15)">
         <ellipse cx="168" cy="307" rx="23" ry="20" fill="#c07a86"/>
         <ellipse cx="168" cy="304" rx="21" ry="18" fill="#e8a7b4"/>
         <ellipse cx="166" cy="300" rx="13" ry="10" fill="#f0bcc4"/>
         <path d="M154 310c8 6 20 6 28 0" stroke="#d1909c" stroke-width="1.5" stroke-linecap="round" fill="none"/>
       </g>
 
-      <g class="room-furniture" data-furniture="beanbagBlue">
+      <g class="room-furniture" data-furniture="beanbagBlue" transform="translate(-13 1)">
         <ellipse cx="257" cy="294" rx="25" ry="21" fill="#67819f"/>
         <ellipse cx="257" cy="291" rx="23" ry="19" fill="#8fa9cc"/>
         <ellipse cx="255" cy="287" rx="14" ry="11" fill="#b9cbe2"/>
@@ -9378,6 +9604,10 @@ async function init() {
   startIntro();
   saveState();
 
+  if (navigator.storage?.persist) {
+    navigator.storage.persist().catch(() => {});
+  }
+
   setInterval(updateHomeInfo, 30000);
   setInterval(() => {
     if (currentApp() === "chat") refreshChatStatusLine();
@@ -9408,7 +9638,9 @@ async function init() {
   setTimeout(showDailyReminder, 1500);
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
+    if (document.visibilityState === "hidden") {
+      saveState();
+    } else {
       catchUpTimers();
       if (currentApp() === "chat") refreshChatStatusLine();
     }
