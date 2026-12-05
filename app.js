@@ -143,7 +143,11 @@ const ACCENTS = ["#b57f88", "#8d9a8d", "#b19a67", "#8e8aa8", "#7f8c99", "#a86f6f
 const SEPARATORS = [" · ", " / ", " — ", "，", "。", "…", " ~ ", " ﹒ "];
 const STORAGE_KEY = "mengjian.dream.phone.v1";
 const STORAGE_META_KEY = `${STORAGE_KEY}.meta`;
+const STORAGE_CORRUPT_KEY = `${STORAGE_KEY}.corrupt`;
 const CHAT_STORAGE_KEY = `${STORAGE_KEY}.chat`;
+const IDB_NAME = "mengjian-dream-phone";
+const IDB_STORE = "state";
+const IDB_VERSION = 2;
 const DEFAULT_CARD_ID_PREFIX = "c_default_";
 const DEFAULT_CARD_GROUPS = new Set(["g_daily", "g_miss", "g_night"]);
 const BUILTIN_GROUP_NAMES = new Set(["日常", "想念", "夜谈"]);
@@ -152,6 +156,14 @@ const GROUPED_CARD_TYPES = new Set(["text", "kaomoji", "emoji", "sticker"]);
 let autoCompressRunning = false;
 let lastAutoCompressAt = 0;
 let skipSaveOnUnload = false;
+let stateDBPromise = null;
+let idbSaveTimer = null;
+let idbLastQueued = null;
+let idbRestored = false;
+let idbRetryAfter = 0;
+let loadStateError = false;
+let storageSyncTimer = null;
+let saveWarnedAt = 0;
 
 /* ---------- Defaults ---------- */
 
@@ -459,13 +471,214 @@ function readChatBackup() {
   }
 }
 
+function openStateDB() {
+  if (!window.indexedDB) return Promise.resolve(null);
+  if (stateDBPromise) return stateDBPromise;
+  if (Date.now() < idbRetryAfter) return Promise.resolve(null);
+  stateDBPromise = new Promise((resolve) => {
+    let settled = false;
+    const done = (db) => {
+      if (settled) return;
+      settled = true;
+      resolve(db);
+    };
+    try {
+      const request = indexedDB.open(IDB_NAME, IDB_VERSION);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (db.objectStoreNames.contains(IDB_STORE)) {
+          const store = request.transaction.objectStore(IDB_STORE);
+          if (store.keyPath !== "key") {
+            db.deleteObjectStore(IDB_STORE);
+            db.createObjectStore(IDB_STORE, { keyPath: "key" });
+          }
+        } else {
+          db.createObjectStore(IDB_STORE, { keyPath: "key" });
+        }
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => db.close();
+        done(db);
+      };
+      request.onerror = () => done(null);
+      request.onblocked = () => done(null);
+      setTimeout(() => done(null), 1500);
+    } catch (error) {
+      done(null);
+    }
+  });
+  // 打开失败时清空缓存，稍后再重试；成功则标记备用存储可用。
+  stateDBPromise.then((db) => {
+    if (db) {
+      idbRestored = true;
+      idbRetryAfter = 0;
+    } else {
+      stateDBPromise = null;
+      idbRetryAfter = Date.now() + 15000;
+    }
+  });
+  return stateDBPromise;
+}
+
+async function idbPut(key, value) {
+  const db = await openStateDB();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).put({ key, value });
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch (error) {
+      resolve(false);
+    }
+  });
+}
+
+async function idbGet(key) {
+  const db = await openStateDB();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const request = tx.objectStore(IDB_STORE).get(key);
+      request.onsuccess = () => resolve(request.result?.value ?? null);
+      request.onerror = () => resolve(null);
+    } catch (error) {
+      resolve(null);
+    }
+  });
+}
+
+async function closeStateDB() {
+  const promise = stateDBPromise;
+  stateDBPromise = null;
+  if (!promise) return;
+  try {
+    const db = await promise;
+    db?.close();
+  } catch (error) {}
+}
+
+function queueIdbBackup(savedAt, payload, messages) {
+  // 备用存储尚未成功打开时不要写入，避免用当前（可能是默认）数据覆盖已有备份。
+  if (!idbRestored) return;
+  idbLastQueued = {
+    savedAt,
+    payload,
+    messages: Array.isArray(messages) ? messages : [],
+    at: Date.now(),
+  };
+  if (idbSaveTimer) clearTimeout(idbSaveTimer);
+  idbSaveTimer = setTimeout(() => {
+    idbSaveTimer = null;
+    flushIdbBackup();
+  }, 350);
+}
+
+async function flushIdbBackup() {
+  if (!idbRestored) {
+    const db = await openStateDB();
+    if (db) idbRestored = true;
+  }
+  const queued = idbLastQueued;
+  idbLastQueued = null;
+  if (idbSaveTimer) {
+    clearTimeout(idbSaveTimer);
+    idbSaveTimer = null;
+  }
+  if (!queued || !idbRestored) return false;
+  return Promise.all([
+    idbPut("main", { savedAt: queued.savedAt, payload: queued.payload, at: queued.at }),
+    idbPut("chat", { savedAt: queued.savedAt, messages: queued.messages, at: queued.at }),
+  ]).then((results) => results.every(Boolean)).catch(() => false);
+}
+
+async function restoreFromIndexedDb(options = {}) {
+  const db = await openStateDB();
+  if (!db) return false;
+  idbRestored = true;
+  const force = Boolean(options.force);
+  const [mainRecord, chatRecord] = await Promise.all([idbGet("main"), idbGet("chat")]);
+  let changed = false;
+  let idbState = null;
+  let idbStamp = 0;
+
+  if (mainRecord && typeof mainRecord.payload === "string") {
+    try {
+      const parsed = JSON.parse(mainRecord.payload);
+      if (isObject(parsed)) {
+        idbState = parsed;
+        idbStamp = Number(mainRecord.savedAt) || Number(parsed.savedAt) || 0;
+      }
+    } catch (error) {
+      console.warn("Unable to parse IndexedDB backup", error);
+    }
+  }
+
+  const chatStamp = Number(chatRecord?.savedAt) || 0;
+  const chatMessages = Array.isArray(chatRecord?.messages) ? chatRecord.messages : null;
+  const currentStamp = Number(S.savedAt) || 0;
+
+  if (idbState && (force || idbStamp > currentStamp + 20)) {
+    S = deepMerge(makeDefaultState(), idbState);
+    S.savedAt = Math.max(idbStamp, Number(S.savedAt) || 0);
+    changed = true;
+  }
+  if (chatMessages && (force || chatStamp > (Number(S.savedAt) || 0) + 20)) {
+    S.chat = S.chat || {};
+    S.chat.messages = chatMessages;
+    S.savedAt = Math.max(Number(S.savedAt) || 0, chatStamp);
+    changed = true;
+  }
+  if (changed) ensureState();
+  return changed;
+}
+
+function persistedStamp() {
+  let stamp = 0;
+  try {
+    stamp = Math.max(stamp, Number(localStorage.getItem(STORAGE_META_KEY)) || 0);
+  } catch (error) {}
+  const chat = readChatBackup();
+  if (chat) stamp = Math.max(stamp, chat.savedAt);
+  return stamp;
+}
+
+function syncFromStorageIfNewer(options = {}) {
+  const render = options.render !== false;
+  const stamp = persistedStamp();
+  if (stamp <= (Number(S.savedAt) || 0) + 20) return false;
+  const next = loadState();
+  if ((Number(next.savedAt) || 0) <= (Number(S.savedAt) || 0) + 20) return false;
+  S = next;
+  ensureState();
+  if (render) {
+    applyAppearance();
+    renderHome();
+    if (currentApp()) renderApp();
+  }
+  return true;
+}
+
 function loadState() {
   let metaStamp = 0;
   let parsed = null;
+  loadStateError = false;
   try {
     metaStamp = Number(localStorage.getItem(STORAGE_META_KEY)) || 0;
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) parsed = JSON.parse(raw);
+    if (raw) {
+      try {
+        parsed = JSON.parse(raw);
+      } catch (error) {
+        loadStateError = true;
+        try { localStorage.setItem(STORAGE_CORRUPT_KEY, raw); } catch (backupError) {}
+        throw error;
+      }
+    }
   } catch (error) {
     console.warn("Unable to read saved state", error);
   }
@@ -736,7 +949,6 @@ function ensureState() {
 }
 
 ensureState();
-saveState({ stamp: false });
 
 const ui = {
   booted: false,
@@ -1226,24 +1438,30 @@ function saveState(options = {}) {
   const stamp = !options || options.stamp !== false;
   if (stamp) S.savedAt = Date.now();
   const savedAt = Number(S.savedAt) || Date.now();
+  const messages = Array.isArray(S.chat?.messages) ? S.chat.messages : [];
 
   // 先单独保存对话。主状态可能因为图片过多而写入失败，
   // 但对话数据体积更小，优先落盘可以避免聊天记录整段丢失。
   try {
-    localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify({
-      savedAt,
-      messages: Array.isArray(S.chat?.messages) ? S.chat.messages : [],
-    }));
+    localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify({ savedAt, messages }));
   } catch (error) {
     console.warn("Unable to save chat backup", error);
   }
 
-  const payload = JSON.stringify(S);
+  let payload = "";
   try {
+    payload = JSON.stringify(S);
     localStorage.setItem(STORAGE_KEY, payload);
     localStorage.setItem(STORAGE_META_KEY, String(savedAt));
   } catch (error) {
     console.warn("Unable to save state in localStorage", error);
+    if (!payload) {
+      try { payload = JSON.stringify(S); } catch (stringifyError) {}
+    }
+    if (Date.now() - saveWarnedAt > 30000) {
+      saveWarnedAt = Date.now();
+      setTimeout(() => toast("本地存储空间不足，已自动备份到备用存储"), 0);
+    }
     if (!autoCompressRunning && Date.now() - lastAutoCompressAt > 60000) {
       autoCompressRunning = true;
       lastAutoCompressAt = Date.now();
@@ -1254,6 +1472,9 @@ function saveState(options = {}) {
       }, 0);
     }
   }
+
+  if (payload) queueIdbBackup(savedAt, payload, messages);
+  return { savedAt, payload };
 }
 
 function commit() {
@@ -6250,7 +6471,15 @@ function renderSettingsApp() {
               <span class="row-label">图片占比</span>
               <span class="row-value">${storage.imagePercent}%</span>
             </div>
+            <div class="setting-field-row">
+              <span class="row-label">备用存储</span>
+              <span class="row-value">IndexedDB 自动备份</span>
+            </div>
             <button class="btn" id="compressImagesBtn">${icon("image", 16)}压缩图片</button>
+            <div class="data-actions" style="margin-top:10px">
+              <button class="btn" id="backupNowBtn">${icon("download", 16)}立即备份</button>
+              <button class="btn" id="restoreBackupBtn">${icon("upload", 16)}从备用恢复</button>
+            </div>
           </div>
         </div>
 
@@ -6520,6 +6749,29 @@ function bindSettingsApp() {
     await compressAllImages();
     if (button) button.disabled = false;
     refreshApp("settings");
+  });
+  $("#backupNowBtn")?.addEventListener("click", async () => {
+    const button = $("#backupNowBtn");
+    if (button) button.disabled = true;
+    saveState();
+    const ok = await flushIdbBackup();
+    if (button) button.disabled = false;
+    toast(ok ? "已备份到备用存储" : "备份失败，请检查浏览器存储空间");
+  });
+  $("#restoreBackupBtn")?.addEventListener("click", () => {
+    showConfirm("从备用存储恢复", "会使用 IndexedDB 中的最近备份覆盖当前本地数据。", "恢复", async () => {
+      const changed = await restoreFromIndexedDb({ force: true });
+      if (!changed) {
+        toast("没有找到可用备份");
+        return;
+      }
+      saveState();
+      applyAppearance();
+      renderHome();
+      if (currentApp()) renderApp();
+      closeSheet();
+      toast("已从备用存储恢复");
+    });
   });
   $("#exportAllBtn")?.addEventListener("click", exportAllData);
   $("#importAllBtn")?.addEventListener("click", importAllData);
@@ -7098,9 +7350,11 @@ function resetAllData() {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(STORAGE_META_KEY);
       localStorage.removeItem(CHAT_STORAGE_KEY);
+      localStorage.removeItem(STORAGE_CORRUPT_KEY);
     } catch (error) {}
+    await closeStateDB();
     try {
-      if (window.indexedDB) indexedDB.deleteDatabase("mengjian-dream-phone");
+      if (window.indexedDB) indexedDB.deleteDatabase(IDB_NAME);
     } catch (error) {}
     S = makeDefaultState();
     ensureState();
@@ -9598,11 +9852,19 @@ function catchUpTimers() {
 async function init() {
   if (ui.booted) return;
   ui.booted = true;
+  const restored = await restoreFromIndexedDb();
+  if (restored) ensureState();
   applyAppearance();
   renderHome();
   bindHomeEvents();
   startIntro();
   saveState();
+
+  if (loadStateError) {
+    setTimeout(() => toast(restored ? "本地数据读取异常，已从备用存储恢复" : "本地数据读取失败，已使用默认数据"), 900);
+  } else if (restored) {
+    setTimeout(() => toast("已从备用存储恢复数据"), 900);
+  }
 
   if (navigator.storage?.persist) {
     navigator.storage.persist().catch(() => {});
@@ -9639,12 +9901,24 @@ async function init() {
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
+      syncFromStorageIfNewer({ render: false });
       saveState();
+      flushIdbBackup();
     } else {
+      syncFromStorageIfNewer();
       catchUpTimers();
       if (currentApp() === "chat") refreshChatStatusLine();
     }
     syncProactiveNotification();
+  });
+
+  window.addEventListener("storage", (event) => {
+    if (!event.key || ![STORAGE_KEY, STORAGE_META_KEY, CHAT_STORAGE_KEY].includes(event.key)) return;
+    if (storageSyncTimer) clearTimeout(storageSyncTimer);
+    storageSyncTimer = setTimeout(() => {
+      storageSyncTimer = null;
+      if (syncFromStorageIfNewer()) toast("已同步另一个页面的更新");
+    }, 250);
   });
 
   if (window.matchMedia) {
@@ -9661,15 +9935,20 @@ async function init() {
 
   window.addEventListener("pageshow", (event) => {
     if (!event.persisted) return;
+    syncFromStorageIfNewer();
     applyAppearance();
     renderHome();
     if (currentApp()) renderApp();
     catchUpTimers();
   });
 
-  window.addEventListener("beforeunload", () => {
+  const persistBeforeExit = () => {
+    syncFromStorageIfNewer({ render: false });
     if (!skipSaveOnUnload) saveState();
-  });
+    flushIdbBackup();
+  };
+  window.addEventListener("beforeunload", persistBeforeExit);
+  window.addEventListener("pagehide", persistBeforeExit);
 }
 
 if (document.readyState === "loading") {
