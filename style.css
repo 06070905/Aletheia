@@ -631,46 +631,49 @@ svg {
   background: rgba(125, 137, 150, 0.2);
 }
 
-.intro-moon {
+.intro-heart {
   position: absolute;
   left: 50%;
-  top: 39%;
-  width: min(52vw, 230px);
-  height: min(52vw, 230px);
+  top: 36%;
+  width: min(94vw, 416px);
+  height: min(94vw, 416px);
   transform: translate(-50%, -50%);
-  animation: moonFloat 6s ease-in-out infinite;
-  filter: drop-shadow(0 26px 46px rgba(0, 0, 0, 0.42));
+  z-index: 2;
 }
 
-.intro-moon svg {
-  width: 100%;
-  height: 100%;
+.intro-heart::before {
+  content: "";
+  position: absolute;
+  inset: 2%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(207, 156, 163, 0.3), rgba(207, 156, 163, 0) 68%);
+  filter: blur(26px);
+  opacity: 0.85;
+  pointer-events: none;
 }
 
-.moon-shape {
+.intro-heart-block {
+  position: absolute;
+  border-radius: 11%;
+  background-image: linear-gradient(140deg, #f6f1e8, #d6cabd);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.22);
   opacity: 0;
-  transform-origin: 120px 120px;
-  animation: moonReveal 1.8s var(--ease-out) 0.15s forwards;
+  transform: translate(var(--tx, 0), var(--ty, 0)) rotate(var(--rot, 0deg)) scale(0.6);
+  animation: heartGather 1.55s var(--ease-out) var(--delay, 0s) forwards;
+  will-change: transform, opacity;
 }
 
-.moon-line {
-  stroke-dasharray: 150;
-  stroke-dashoffset: 150;
-  animation: drawLine 1.8s var(--ease-soft) 0.7s forwards;
+.intro-heart-block.small {
+  background-image: linear-gradient(140deg, #cf9ca3, #a87884);
 }
 
-@keyframes moonReveal {
-  from { opacity: 0; transform: scale(0.82) rotate(-9deg); }
-  to { opacity: 1; transform: scale(1) rotate(0); }
-}
-
-@keyframes drawLine {
-  to { stroke-dashoffset: 0; }
-}
-
-@keyframes moonFloat {
-  0%, 100% { transform: translate(-50%, -50%) translateY(0); }
-  50% { transform: translate(-50%, -50%) translateY(-9px); }
+@keyframes heartGather {
+  0% { opacity: 0; transform: translate(var(--tx, 0), var(--ty, 0)) rotate(var(--rot, 0deg)) scale(0.55); }
+  45% { opacity: 1; }
+  100% { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(1); }
 }
 
 .intro-orbit {
@@ -3696,6 +3699,60 @@ svg {
   margin-top: 8px;
 }
 
+.hint-text {
+  margin: 0 0 10px;
+  font-size: 11px;
+  line-height: 1.7;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.heart-editor {
+  position: relative;
+  width: 100%;
+  max-width: 260px;
+  aspect-ratio: 1 / 1;
+  margin: 2px auto 12px;
+}
+
+.heart-slot {
+  position: absolute;
+  border-radius: 11%;
+  border: 1px dashed var(--line);
+  background-color: var(--surface-2);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  cursor: pointer;
+  transition: transform 0.16s var(--ease-out), box-shadow 0.16s var(--ease-out);
+}
+
+.heart-slot:active {
+  transform: scale(0.94);
+}
+
+.heart-slot.has-image {
+  border-style: solid;
+  border-color: transparent;
+}
+
+.heart-slot-clear {
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(20, 20, 20, 0.82);
+  color: #fff;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
 .bubble-presets {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -3943,9 +4000,21 @@ svg {
   .intro-copy {
     margin-top: min(52vh, 370px);
   }
+
+  .intro-heart {
+    top: 33%;
+    width: min(94vw, 400px);
+    height: min(94vw, 400px);
+  }
 }
 
 @media (max-height: 600px) {
+  .intro-heart {
+    top: 30%;
+    width: min(82vw, 280px);
+    height: min(82vw, 280px);
+  }
+
   .home-modules {
     margin-top: 5px;
     gap: 6px;

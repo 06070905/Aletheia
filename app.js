@@ -153,6 +153,48 @@ const DEFAULT_CARD_GROUPS = new Set(["g_daily", "g_miss", "g_night"]);
 const BUILTIN_GROUP_NAMES = new Set(["日常", "想念", "夜谈"]);
 const DEFAULT_WHISPER_PREFIX = "w_default_";
 const GROUPED_CARD_TYPES = new Set(["text", "kaomoji", "emoji", "sticker"]);
+
+// 开屏爱心：15 个方块，大块占 2×2 个小格 + 1 个间隙。
+// 统一网格与统一空隙，所以任意相邻方块之间的留白都完全一致。
+const INTRO_HEART_GAP = 0.12;
+const INTRO_HEART_PITCH = 1 + INTRO_HEART_GAP;
+const INTRO_HEART_COLS = 7;
+const INTRO_HEART_ROWS = 6;
+const INTRO_HEART_CANVAS =
+  INTRO_HEART_COLS + (INTRO_HEART_COLS - 1) * INTRO_HEART_GAP;
+const INTRO_HEART_OFFSET_Y =
+  (INTRO_HEART_CANVAS -
+    (INTRO_HEART_ROWS + (INTRO_HEART_ROWS - 1) * INTRO_HEART_GAP)) /
+  2;
+// [col, row, cells]  cells: 1 = 小块，2 = 大块
+const INTRO_HEART_GRID = [
+  [1, 0, 1],
+  [2, 0, 1],
+  [4, 0, 2],
+  [6, 1, 1],
+  [0, 1, 1],
+  [1, 1, 2],
+  [3, 1, 1],
+  [3, 2, 1],
+  [0, 2, 1],
+  [6, 2, 1],
+  [4, 2, 2],
+  [1, 3, 1],
+  [2, 3, 2],
+  [4, 4, 1],
+  [3, 5, 1],
+];
+const INTRO_HEART_BLOCKS = INTRO_HEART_GRID.map(([col, row, cells]) => {
+  const big = cells === 2;
+  const size = big ? 2 + INTRO_HEART_GAP : 1;
+  return {
+    big,
+    size,
+    x: col * INTRO_HEART_PITCH + size / 2,
+    y: INTRO_HEART_OFFSET_Y + row * INTRO_HEART_PITCH + size / 2,
+  };
+});
+
 let autoCompressRunning = false;
 let lastAutoCompressAt = 0;
 let skipSaveOnUnload = false;
@@ -277,6 +319,7 @@ function makeDefaultState() {
       showRead: true,
       readStyle: "text",
       readText: "已读",
+      introHeart: [],
     },
     home: {
       order: APP_DEFS.map((app) => app.id),
@@ -967,6 +1010,7 @@ function ensureState() {
     S.appearance.showTimestamps = true;
     S.appearance.timestampsMigrated = true;
   }
+  normalizeIntroHeart();
   decorateChatMeters();
   roomDayTick();
 }
@@ -2371,6 +2415,69 @@ function readImageFile(file, callback, maxSize = 1600) {
   reader.readAsDataURL(file);
 }
 
+/* ---------- Intro heart ---------- */
+
+function normalizeIntroHeart() {
+  if (!Array.isArray(S.appearance.introHeart)) S.appearance.introHeart = [];
+  const list = S.appearance.introHeart;
+  const count = INTRO_HEART_BLOCKS.length;
+  while (list.length < count) list.push("");
+  if (list.length > count) list.length = count;
+  for (let i = 0; i < list.length; i += 1) {
+    if (typeof list[i] !== "string") list[i] = "";
+  }
+  return list;
+}
+
+function introHeartLayout(block) {
+  return {
+    left: ((block.x - block.size / 2) / INTRO_HEART_CANVAS) * 100,
+    top: ((block.y - block.size / 2) / INTRO_HEART_CANVAS) * 100,
+    side: (block.size / INTRO_HEART_CANVAS) * 100,
+  };
+}
+
+function seededRand(seed) {
+  const value = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+function renderIntroHeart() {
+  const host = $("#introHeart");
+  if (!host) return;
+  host.innerHTML = "";
+  const images = normalizeIntroHeart();
+  const total = INTRO_HEART_BLOCKS.length;
+  INTRO_HEART_BLOCKS.forEach((block, index) => {
+    const position = introHeartLayout(block);
+    const node = document.createElement("span");
+    node.className = `intro-heart-block ${block.big ? "big" : "small"}`;
+    node.style.left = `${position.left}%`;
+    node.style.top = `${position.top}%`;
+    node.style.width = `${position.side}%`;
+    node.style.height = `${position.side}%`;
+    const image = images[index];
+    if (image) node.style.backgroundImage = `url("${image}")`;
+    const angle = (index / total) * Math.PI * 2 + 0.4;
+    const distance = 130 + seededRand(index + 1) * 130;
+    node.style.setProperty("--tx", `${Math.cos(angle) * distance}px`);
+    node.style.setProperty("--ty", `${Math.sin(angle) * distance}px`);
+    node.style.setProperty("--rot", `${(seededRand(index + 20) - 0.5) * 150}deg`);
+    node.style.setProperty("--delay", `${0.04 + index * 0.035}s`);
+    host.appendChild(node);
+  });
+}
+
+function introHeartSlotsHTML() {
+  const images = normalizeIntroHeart();
+  return INTRO_HEART_BLOCKS.map((block, index) => {
+    const position = introHeartLayout(block);
+    const image = images[index];
+    const style = `left:${position.left}%;top:${position.top}%;width:${position.side}%;height:${position.side}%;${image ? `background-image:url('${escapeAttr(image)}')` : ""}`;
+    return `<div class="heart-slot ${image ? "has-image" : ""}" data-heart-index="${index}" style="${style}" title="第 ${index + 1} 块">${image ? `<button class="heart-slot-clear" data-heart-clear="${index}" aria-label="清除">×</button>` : ""}</div>`;
+  }).join("");
+}
+
 /* ---------- Intro ---------- */
 
 function startIntro() {
@@ -2394,6 +2501,7 @@ function startIntro() {
     }
     stars.appendChild(fragment);
   }
+  renderIntroHeart();
 
   let closed = false;
   const close = () => {
@@ -6876,6 +6984,15 @@ function renderAppearanceApp() {
         </div>
 
         <div class="section">
+          <div class="section-head"><div class="section-title">开屏爱心</div></div>
+          <div class="section-body">
+            <p class="hint-text">点击方块可以为它设置一张图片，开屏时会聚成爱心。</p>
+            <div class="heart-editor" id="heartEditor">${introHeartSlotsHTML()}</div>
+            ${normalizeIntroHeart().some(Boolean) ? `<button class="btn sm ghost" id="clearHeartImages">清除全部图片</button>` : ""}
+          </div>
+        </div>
+
+        <div class="section">
           <div class="section-head"><div class="section-title">字体</div></div>
           <div class="section-body">
             <div class="range-block">
@@ -7032,6 +7149,35 @@ function bindAppearanceApp() {
     S.appearance.chatBg = "";
     saveState();
     refreshApp("appearance");
+  });
+
+  $$("[data-heart-index]").forEach((slot) => {
+    slot.addEventListener("click", (event) => {
+      if (event.target.closest("[data-heart-clear]")) return;
+      const index = Number(slot.dataset.heartIndex);
+      pickFile("image/*", (file) => {
+        readImageFile(file, (dataUrl) => {
+          normalizeIntroHeart()[index] = dataUrl;
+          saveState();
+          refreshApp("appearance");
+          toast("已设置方块图片");
+        }, 420);
+      });
+    });
+  });
+  $$("[data-heart-clear]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      normalizeIntroHeart()[Number(button.dataset.heartClear)] = "";
+      saveState();
+      refreshApp("appearance");
+    });
+  });
+  $("#clearHeartImages")?.addEventListener("click", () => {
+    S.appearance.introHeart = INTRO_HEART_BLOCKS.map(() => "");
+    saveState();
+    refreshApp("appearance");
+    toast("已清除爱心图片");
   });
 
   const fontSizeRange = $("#fontSizeRange");

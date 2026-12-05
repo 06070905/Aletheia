@@ -641,46 +641,49 @@ svg {
   background: rgba(125, 137, 150, 0.2);
 }
 
-.intro-moon {
+.intro-heart {
   position: absolute;
   left: 50%;
-  top: 39%;
-  width: min(52vw, 230px);
-  height: min(52vw, 230px);
+  top: 36%;
+  width: min(94vw, 416px);
+  height: min(94vw, 416px);
   transform: translate(-50%, -50%);
-  animation: moonFloat 6s ease-in-out infinite;
-  filter: drop-shadow(0 26px 46px rgba(0, 0, 0, 0.42));
+  z-index: 2;
 }
 
-.intro-moon svg {
-  width: 100%;
-  height: 100%;
+.intro-heart::before {
+  content: "";
+  position: absolute;
+  inset: 2%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(207, 156, 163, 0.3), rgba(207, 156, 163, 0) 68%);
+  filter: blur(26px);
+  opacity: 0.85;
+  pointer-events: none;
 }
 
-.moon-shape {
+.intro-heart-block {
+  position: absolute;
+  border-radius: 11%;
+  background-image: linear-gradient(140deg, #f6f1e8, #d6cabd);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.22);
   opacity: 0;
-  transform-origin: 120px 120px;
-  animation: moonReveal 1.8s var(--ease-out) 0.15s forwards;
+  transform: translate(var(--tx, 0), var(--ty, 0)) rotate(var(--rot, 0deg)) scale(0.6);
+  animation: heartGather 1.55s var(--ease-out) var(--delay, 0s) forwards;
+  will-change: transform, opacity;
 }
 
-.moon-line {
-  stroke-dasharray: 150;
-  stroke-dashoffset: 150;
-  animation: drawLine 1.8s var(--ease-soft) 0.7s forwards;
+.intro-heart-block.small {
+  background-image: linear-gradient(140deg, #cf9ca3, #a87884);
 }
 
-@keyframes moonReveal {
-  from { opacity: 0; transform: scale(0.82) rotate(-9deg); }
-  to { opacity: 1; transform: scale(1) rotate(0); }
-}
-
-@keyframes drawLine {
-  to { stroke-dashoffset: 0; }
-}
-
-@keyframes moonFloat {
-  0%, 100% { transform: translate(-50%, -50%) translateY(0); }
-  50% { transform: translate(-50%, -50%) translateY(-9px); }
+@keyframes heartGather {
+  0% { opacity: 0; transform: translate(var(--tx, 0), var(--ty, 0)) rotate(var(--rot, 0deg)) scale(0.55); }
+  45% { opacity: 1; }
+  100% { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(1); }
 }
 
 .intro-orbit {
@@ -3706,6 +3709,60 @@ svg {
   margin-top: 8px;
 }
 
+.hint-text {
+  margin: 0 0 10px;
+  font-size: 11px;
+  line-height: 1.7;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.heart-editor {
+  position: relative;
+  width: 100%;
+  max-width: 260px;
+  aspect-ratio: 1 / 1;
+  margin: 2px auto 12px;
+}
+
+.heart-slot {
+  position: absolute;
+  border-radius: 11%;
+  border: 1px dashed var(--line);
+  background-color: var(--surface-2);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  cursor: pointer;
+  transition: transform 0.16s var(--ease-out), box-shadow 0.16s var(--ease-out);
+}
+
+.heart-slot:active {
+  transform: scale(0.94);
+}
+
+.heart-slot.has-image {
+  border-style: solid;
+  border-color: transparent;
+}
+
+.heart-slot-clear {
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(20, 20, 20, 0.82);
+  color: #fff;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
 .bubble-presets {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -3953,9 +4010,21 @@ svg {
   .intro-copy {
     margin-top: min(52vh, 370px);
   }
+
+  .intro-heart {
+    top: 33%;
+    width: min(94vw, 400px);
+    height: min(94vw, 400px);
+  }
 }
 
 @media (max-height: 600px) {
+  .intro-heart {
+    top: 30%;
+    width: min(82vw, 280px);
+    height: min(82vw, 280px);
+  }
+
   .home-modules {
     margin-top: 5px;
     gap: 6px;
@@ -6359,25 +6428,7 @@ svg {
       <div class="intro-stars" id="introStars"></div>
       <div class="intro-halo halo-one"></div>
       <div class="intro-halo halo-two"></div>
-      <div class="intro-moon">
-        <svg viewBox="0 0 240 240" fill="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="moonGrad" x1="42" y1="30" x2="198" y2="216" gradientUnits="userSpaceOnUse">
-              <stop stop-color="#f7f2e9"/>
-              <stop offset=".55" stop-color="#d9d0c4"/>
-              <stop offset="1" stop-color="#8f857b"/>
-            </linearGradient>
-            <radialGradient id="moonGlow" cx="0" cy="0" r="1" gradientTransform="translate(120 120) rotate(90) scale(118)" gradientUnits="userSpaceOnUse">
-              <stop stop-color="#fff" stop-opacity=".22"/>
-              <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-            </radialGradient>
-          </defs>
-          <circle cx="120" cy="120" r="118" fill="url(#moonGlow)"/>
-          <path class="moon-shape" d="M155.5 38.8c-15.2 9.4-26.7 24.2-31.9 41.7-8.1 27.4 3.1 56.8 26.7 71.5 15.4 9.6 34.1 12.4 51.2 8.3-13.8 20.5-35.6 34.8-61.1 38.2-44.3 5.9-85-25.2-90.9-69.5C43.6 84.7 74.7 44 119 38.1c12.4-1.7 24.5-.4 36.5 2.7Z" fill="url(#moonGrad)"/>
-          <path class="moon-line" d="M57 70c17-28 47-46 81-46" stroke="#f7f2e9" stroke-opacity=".55" stroke-width="1.2" stroke-linecap="round"/>
-          <circle cx="120" cy="120" r="106" stroke="#fff" stroke-opacity=".12" stroke-width=".8" stroke-dasharray="2 7"/>
-        </svg>
-      </div>
+      <div class="intro-heart" id="introHeart" aria-hidden="true"></div>
       <div class="intro-orbit orbit-one"></div>
       <div class="intro-orbit orbit-two"></div>
     </div>
@@ -6708,6 +6759,48 @@ const DEFAULT_CARD_GROUPS = new Set(["g_daily", "g_miss", "g_night"]);
 const BUILTIN_GROUP_NAMES = new Set(["日常", "想念", "夜谈"]);
 const DEFAULT_WHISPER_PREFIX = "w_default_";
 const GROUPED_CARD_TYPES = new Set(["text", "kaomoji", "emoji", "sticker"]);
+
+// 开屏爱心：15 个方块，大块占 2×2 个小格 + 1 个间隙。
+// 统一网格与统一空隙，所以任意相邻方块之间的留白都完全一致。
+const INTRO_HEART_GAP = 0.12;
+const INTRO_HEART_PITCH = 1 + INTRO_HEART_GAP;
+const INTRO_HEART_COLS = 7;
+const INTRO_HEART_ROWS = 6;
+const INTRO_HEART_CANVAS =
+  INTRO_HEART_COLS + (INTRO_HEART_COLS - 1) * INTRO_HEART_GAP;
+const INTRO_HEART_OFFSET_Y =
+  (INTRO_HEART_CANVAS -
+    (INTRO_HEART_ROWS + (INTRO_HEART_ROWS - 1) * INTRO_HEART_GAP)) /
+  2;
+// [col, row, cells]  cells: 1 = 小块，2 = 大块
+const INTRO_HEART_GRID = [
+  [1, 0, 1],
+  [2, 0, 1],
+  [4, 0, 2],
+  [6, 1, 1],
+  [0, 1, 1],
+  [1, 1, 2],
+  [3, 1, 1],
+  [3, 2, 1],
+  [0, 2, 1],
+  [6, 2, 1],
+  [4, 2, 2],
+  [1, 3, 1],
+  [2, 3, 2],
+  [4, 4, 1],
+  [3, 5, 1],
+];
+const INTRO_HEART_BLOCKS = INTRO_HEART_GRID.map(([col, row, cells]) => {
+  const big = cells === 2;
+  const size = big ? 2 + INTRO_HEART_GAP : 1;
+  return {
+    big,
+    size,
+    x: col * INTRO_HEART_PITCH + size / 2,
+    y: INTRO_HEART_OFFSET_Y + row * INTRO_HEART_PITCH + size / 2,
+  };
+});
+
 let autoCompressRunning = false;
 let lastAutoCompressAt = 0;
 let skipSaveOnUnload = false;
@@ -6832,6 +6925,7 @@ function makeDefaultState() {
       showRead: true,
       readStyle: "text",
       readText: "已读",
+      introHeart: [],
     },
     home: {
       order: APP_DEFS.map((app) => app.id),
@@ -7522,6 +7616,7 @@ function ensureState() {
     S.appearance.showTimestamps = true;
     S.appearance.timestampsMigrated = true;
   }
+  normalizeIntroHeart();
   decorateChatMeters();
   roomDayTick();
 }
@@ -8926,6 +9021,69 @@ function readImageFile(file, callback, maxSize = 1600) {
   reader.readAsDataURL(file);
 }
 
+/* ---------- Intro heart ---------- */
+
+function normalizeIntroHeart() {
+  if (!Array.isArray(S.appearance.introHeart)) S.appearance.introHeart = [];
+  const list = S.appearance.introHeart;
+  const count = INTRO_HEART_BLOCKS.length;
+  while (list.length < count) list.push("");
+  if (list.length > count) list.length = count;
+  for (let i = 0; i < list.length; i += 1) {
+    if (typeof list[i] !== "string") list[i] = "";
+  }
+  return list;
+}
+
+function introHeartLayout(block) {
+  return {
+    left: ((block.x - block.size / 2) / INTRO_HEART_CANVAS) * 100,
+    top: ((block.y - block.size / 2) / INTRO_HEART_CANVAS) * 100,
+    side: (block.size / INTRO_HEART_CANVAS) * 100,
+  };
+}
+
+function seededRand(seed) {
+  const value = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+function renderIntroHeart() {
+  const host = $("#introHeart");
+  if (!host) return;
+  host.innerHTML = "";
+  const images = normalizeIntroHeart();
+  const total = INTRO_HEART_BLOCKS.length;
+  INTRO_HEART_BLOCKS.forEach((block, index) => {
+    const position = introHeartLayout(block);
+    const node = document.createElement("span");
+    node.className = `intro-heart-block ${block.big ? "big" : "small"}`;
+    node.style.left = `${position.left}%`;
+    node.style.top = `${position.top}%`;
+    node.style.width = `${position.side}%`;
+    node.style.height = `${position.side}%`;
+    const image = images[index];
+    if (image) node.style.backgroundImage = `url("${image}")`;
+    const angle = (index / total) * Math.PI * 2 + 0.4;
+    const distance = 130 + seededRand(index + 1) * 130;
+    node.style.setProperty("--tx", `${Math.cos(angle) * distance}px`);
+    node.style.setProperty("--ty", `${Math.sin(angle) * distance}px`);
+    node.style.setProperty("--rot", `${(seededRand(index + 20) - 0.5) * 150}deg`);
+    node.style.setProperty("--delay", `${0.04 + index * 0.035}s`);
+    host.appendChild(node);
+  });
+}
+
+function introHeartSlotsHTML() {
+  const images = normalizeIntroHeart();
+  return INTRO_HEART_BLOCKS.map((block, index) => {
+    const position = introHeartLayout(block);
+    const image = images[index];
+    const style = `left:${position.left}%;top:${position.top}%;width:${position.side}%;height:${position.side}%;${image ? `background-image:url('${escapeAttr(image)}')` : ""}`;
+    return `<div class="heart-slot ${image ? "has-image" : ""}" data-heart-index="${index}" style="${style}" title="第 ${index + 1} 块">${image ? `<button class="heart-slot-clear" data-heart-clear="${index}" aria-label="清除">×</button>` : ""}</div>`;
+  }).join("");
+}
+
 /* ---------- Intro ---------- */
 
 function startIntro() {
@@ -8949,6 +9107,7 @@ function startIntro() {
     }
     stars.appendChild(fragment);
   }
+  renderIntroHeart();
 
   let closed = false;
   const close = () => {
@@ -13431,6 +13590,15 @@ function renderAppearanceApp() {
         </div>
 
         <div class="section">
+          <div class="section-head"><div class="section-title">开屏爱心</div></div>
+          <div class="section-body">
+            <p class="hint-text">点击方块可以为它设置一张图片，开屏时会聚成爱心。</p>
+            <div class="heart-editor" id="heartEditor">${introHeartSlotsHTML()}</div>
+            ${normalizeIntroHeart().some(Boolean) ? `<button class="btn sm ghost" id="clearHeartImages">清除全部图片</button>` : ""}
+          </div>
+        </div>
+
+        <div class="section">
           <div class="section-head"><div class="section-title">字体</div></div>
           <div class="section-body">
             <div class="range-block">
@@ -13587,6 +13755,35 @@ function bindAppearanceApp() {
     S.appearance.chatBg = "";
     saveState();
     refreshApp("appearance");
+  });
+
+  $$("[data-heart-index]").forEach((slot) => {
+    slot.addEventListener("click", (event) => {
+      if (event.target.closest("[data-heart-clear]")) return;
+      const index = Number(slot.dataset.heartIndex);
+      pickFile("image/*", (file) => {
+        readImageFile(file, (dataUrl) => {
+          normalizeIntroHeart()[index] = dataUrl;
+          saveState();
+          refreshApp("appearance");
+          toast("已设置方块图片");
+        }, 420);
+      });
+    });
+  });
+  $$("[data-heart-clear]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      normalizeIntroHeart()[Number(button.dataset.heartClear)] = "";
+      saveState();
+      refreshApp("appearance");
+    });
+  });
+  $("#clearHeartImages")?.addEventListener("click", () => {
+    S.appearance.introHeart = INTRO_HEART_BLOCKS.map(() => "");
+    saveState();
+    refreshApp("appearance");
+    toast("已清除爱心图片");
   });
 
   const fontSizeRange = $("#fontSizeRange");
