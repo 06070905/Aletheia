@@ -378,6 +378,8 @@ function makeDefaultState() {
     settings: {
       replyDelayMin: 3,
       replyDelayMax: 9,
+      noteReplyDelayMin: 2,
+      noteReplyDelayMax: 18,
       replyCountMin: 1,
       replyCountMax: 3,
       quoteChance: 45,
@@ -932,17 +934,23 @@ function ensureState() {
     blackboardSeen.add(note.id);
     if (!Number.isFinite(note.x)) note.x = 0.06 + (index % 3) * 0.22;
     if (!Number.isFinite(note.y)) note.y = 0.08 + Math.floor(index / 3) * 0.28;
-    if (!Number.isFinite(note.w)) note.w = 0.3;
-    if (!Number.isFinite(note.h)) note.h = 0.42;
+    if (!Number.isFinite(note.w)) note.w = 0.18;
+    if (!Number.isFinite(note.h)) note.h = 0.24;
     note.x = clamp(note.x, 0, 0.98);
     note.y = clamp(note.y, 0, 0.98);
-    note.w = clamp(note.w, 0.18, 0.46);
-    note.h = clamp(note.h, 0.26, 0.6);
+    note.w = clamp(note.w, 0.12, 0.46);
+    note.h = clamp(note.h, 0.16, 0.6);
     if (!Number.isFinite(note.rot)) note.rot = 0;
     if (typeof note.color !== "string" || !/^#[0-9a-f]{3,8}$/i.test(note.color)) note.color = "#f0dfae";
     if (typeof note.emoji !== "string") note.emoji = "";
-    note.favorite = !!note.favorite;
+    if (!Number.isFinite(note.emojiAt)) note.emojiAt = 0;
     if (!Number.isFinite(note.createdAt)) note.createdAt = Date.now();
+    if (note.emoji) {
+      note.replyAt = 0;
+    } else if (!Number.isFinite(note.replyAt) || note.replyAt <= 0) {
+      note.replyAt = note.createdAt + noteReplyDelayMs();
+    }
+    note.favorite = !!note.favorite;
   });
 
   if (!S.badges || typeof S.badges !== "object") S.badges = { chat: 0, mail: 0, moments: 0, memories: 0, shop: 0 };
@@ -1817,6 +1825,35 @@ function homeModuleHTML(key) {
 const BLACKBOARD_COLORS = ["#f2e2b3", "#ecc9cf", "#c9dfc5", "#cbd9ea", "#e6d4ec", "#f0d8c2"];
 const BLACKBOARD_EMOJIS = ["🌙", "🫧", "🌿", "✨", "🍂", "🌼", "☁️", "🐾", "🍬", "🕯️", "🩹", "⭐"];
 
+function noteBarColor(hex) {
+  const raw = String(hex || "").replace("#", "");
+  const full = raw.length === 3 ? raw.split("").map((char) => char + char).join("") : raw;
+  if (!/^[0-9a-f]{6}$/i.test(full)) return "#8f7a52";
+  const base = [0x3d, 0x38, 0x2d];
+  const channels = [0, 2, 4].map((offset, index) => {
+    const value = parseInt(full.slice(offset, offset + 2), 16);
+    return Math.round(value * 0.64 + base[index] * 0.36);
+  });
+  return `rgb(${channels.join(", ")})`;
+}
+
+function noteReplyDelayMs() {
+  const rawMin = Number(S.settings?.noteReplyDelayMin);
+  const rawMax = Number(S.settings?.noteReplyDelayMax);
+  const min = Number.isFinite(rawMin) ? Math.max(0, rawMin) : 2;
+  const max = Number.isFinite(rawMax) ? Math.max(min, rawMax) : Math.max(min, 18);
+  return Math.round(rand(min, max) * 60000);
+}
+
+function blackboardReplyEmoji() {
+  const pool = (S.cards?.cards || [])
+    .filter((card) => card.type === "emoji" && !card.blocked)
+    .map((card) => String(card.text || "").trim())
+    .filter(Boolean);
+  const unique = [...new Set(pool)];
+  return unique.length ? pick(unique) : pick(BLACKBOARD_EMOJIS);
+}
+
 function blackboardNotes() {
   return Array.isArray(S.blackboard?.notes) ? S.blackboard.notes : [];
 }
@@ -1829,15 +1866,12 @@ function blackboardNoteHTML(note, index) {
     `--note-h:${note.h}`,
     `--note-rot:${note.rot}deg`,
     `--note-color:${escapeAttr(note.color)}`,
+    `--note-bar:${noteBarColor(note.color)}`,
     `--note-z:${index + 1}`,
   ].join(";");
   return `
     <div class="bb-note" data-bb-note="${escapeAttr(note.id)}" style="${style}" role="button" tabindex="0" aria-label="查看便签">
-      <span class="bb-note-actions">
-        <button type="button" class="bb-note-btn ${note.favorite ? "on" : ""}" data-bb-fav="${escapeAttr(note.id)}" aria-label="${note.favorite ? "取消收藏" : "收藏"}">${icon("star", 11)}</button>
-        <button type="button" class="bb-note-btn" data-bb-del="${escapeAttr(note.id)}" aria-label="删除">${icon("trash", 11)}</button>
-      </span>
-      <span class="bb-note-text">${escapeHTML(note.text)}</span>
+      <span class="bb-note-bar"></span>
     </div>
   `;
 }
@@ -1901,15 +1935,15 @@ function blackboardOverlapArea(a, b, gap = 0) {
 }
 
 function blackboardPlacement(notes) {
-  const w = rand(0.21, 0.28);
-  const h = rand(0.3, 0.4);
+  const w = rand(0.15, 0.21);
+  const h = rand(0.2, 0.27);
   let best = null;
   let bestScore = Infinity;
   for (let attempt = 0; attempt < 220; attempt += 1) {
     const x = rand(0.03, 0.95 - w);
     const y = rand(0.07, 0.9 - h);
     // 右下角留给斜放的蜡笔，便签不要压在上面。
-    if (x + w > 0.72 && y + h > 0.5) continue;
+    if (x + w > 0.84 && y + h > 0.72) continue;
     const candidate = { x, y, w, h };
     let score = 0;
     for (const note of notes) {
@@ -1939,7 +1973,9 @@ function addBlackboardNote(text) {
     h: place.h,
     rot: rand(-4.2, 4.2),
     favorite: false,
-    emoji: Math.random() < 0.58 ? pick(BLACKBOARD_EMOJIS) : "",
+    emoji: "",
+    emojiAt: 0,
+    replyAt: Date.now() + noteReplyDelayMs(),
     createdAt: Date.now(),
   });
   saveState();
@@ -2032,6 +2068,31 @@ function openBlackboardNote(id) {
       });
     },
   });
+}
+
+function processBlackboardReplies() {
+  const notes = blackboardNotes();
+  if (!notes.length) return;
+  const now = Date.now();
+  let changed = false;
+  for (const note of notes) {
+    if (note.emoji) continue;
+    const due = Number(note.replyAt);
+    if (!Number.isFinite(due) || due <= 0) {
+      note.replyAt = now + noteReplyDelayMs();
+      changed = true;
+      continue;
+    }
+    if (due <= now) {
+      note.emoji = blackboardReplyEmoji();
+      note.emojiAt = now;
+      note.replyAt = 0;
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  saveState();
+  refreshBlackboard();
 }
 
 function homePagesHTML() {
@@ -4995,7 +5056,7 @@ function importCardsTXTText(text) {
   return count;
 }
 
-function importCardsFile() {
+function importCardsFile(after) {
   pickFile(".json,.txt,application/json,text/plain", (file) => {
     readFileText(file, (text) => {
       const trimmed = String(text || "").trim();
@@ -5011,7 +5072,9 @@ function importCardsFile() {
       if (count < 0) count = importCardsTXTText(trimmed);
       saveState();
       refreshApp("cards");
+      if (currentApp() === "homeRoom") renderApp();
       toast(count > 0 ? `已导入 ${count} 张` : "没有新的字卡");
+      if (typeof after === "function") after(count);
     });
   });
 }
@@ -6979,6 +7042,14 @@ function renderSettingsApp() {
               </div>
             </div>
             <div class="range-block">
+              <div class="range-block-head"><span class="row-label">便签回应（分钟）</span></div>
+              <div class="range-pair">
+                <input class="input" data-setting-number="noteReplyDelayMin" type="number" min="0" max="1440" value="${settings.noteReplyDelayMin}">
+                <span>至</span>
+                <input class="input" data-setting-number="noteReplyDelayMax" type="number" min="0" max="1440" value="${settings.noteReplyDelayMax}">
+              </div>
+            </div>
+            <div class="range-block">
               <div class="range-block-head"><span class="row-label">回复条数</span></div>
               <div class="range-pair">
                 <input class="input" data-setting-number="replyCountMin" type="number" min="1" max="8" value="${settings.replyCountMin}">
@@ -7193,6 +7264,7 @@ function bindSettingsApp() {
       let value = Number(input.value);
       if (!Number.isFinite(value)) return;
       if (["replyDelayMin", "replyDelayMax"].includes(key)) value = clamp(value, 0, 120);
+      else if (["noteReplyDelayMin", "noteReplyDelayMax"].includes(key)) value = clamp(Math.round(value), 0, 1440);
       else if (["replyCountMin", "replyCountMax"].includes(key)) value = clamp(Math.round(value), 1, 8);
       else if (["proactiveMin", "proactiveMax"].includes(key)) value = clamp(Math.round(value), 1, 9999);
       else if (["transferMin", "transferMax"].includes(key)) value = clamp(value, 0.01, 99999);
@@ -7200,6 +7272,10 @@ function bindSettingsApp() {
       if (S.settings.replyDelayMin > S.settings.replyDelayMax) {
         if (key === "replyDelayMin") S.settings.replyDelayMax = value;
         else S.settings.replyDelayMin = value;
+      }
+      if (S.settings.noteReplyDelayMin > S.settings.noteReplyDelayMax) {
+        if (key === "noteReplyDelayMin") S.settings.noteReplyDelayMax = value;
+        else S.settings.noteReplyDelayMin = value;
       }
       if (S.settings.replyCountMin > S.settings.replyCountMax) {
         if (key === "replyCountMin") S.settings.replyCountMax = value;
@@ -7212,6 +7288,11 @@ function bindSettingsApp() {
       if (S.settings.transferMin > S.settings.transferMax) {
         if (key === "transferMin") S.settings.transferMax = value;
         else S.settings.transferMin = value;
+      }
+      if (["noteReplyDelayMin", "noteReplyDelayMax"].includes(key)) {
+        for (const note of blackboardNotes()) {
+          if (!note.emoji) note.replyAt = Date.now() + noteReplyDelayMs();
+        }
       }
       saveState();
       scheduleProactiveChat();
@@ -7388,7 +7469,7 @@ function bindSettingsApp() {
       toast("已从备用存储恢复");
     });
   });
-  $("#exportAllBtn")?.addEventListener("click", exportAllData);
+  $("#exportAllBtn")?.addEventListener("click", openExportDataSheet);
   $("#importAllBtn")?.addEventListener("click", importAllData);
   $("#resetAllBtn")?.addEventListener("click", resetAllData);
 }
@@ -7816,86 +7897,148 @@ function isBuiltinGroup(group) {
   return GROUPED_CARD_TYPES.has(scope) && BUILTIN_GROUP_NAMES.has(normalizeText(group.name));
 }
 
-function collectUserData() {
-  const settings = { ...S.settings };
-  delete settings.notify;
-  delete settings.keepAlive;
-  const builtinSignatures = builtinCardSignatures();
-  return {
-    profile: { ...S.profile },
-    appearance: { ...S.appearance },
-    settings,
-    home: {
+const DATA_MODULES = [
+  { key: "cards", label: "字卡库", hint: "字卡与分组", present: (data) => isObject(data.cards) },
+  { key: "chat", label: "微信聊天记录", hint: "对话与引用", present: (data) => isObject(data.chat) },
+  { key: "memories", label: "回忆", hint: "收藏的回忆", present: (data) => isObject(data.memories) },
+  { key: "homeRoom", label: "小家", hint: "房间配色与状态", present: (data) => isObject(data.homeRoom) && (isObject(data.homeRoom.colors) || isObject(data.homeRoom.stats)) },
+  { key: "whispers", label: "密语", hint: "密语列表", present: (data) => isObject(data.homeRoom) && Array.isArray(data.homeRoom.whispers) },
+  { key: "deepChat", label: "深度交流", hint: "深度交流记录", present: (data) => isObject(data.homeRoom) && Array.isArray(data.homeRoom.deepChat) },
+  { key: "blackboard", label: "黑板便签", hint: "首页便签", present: (data) => isObject(data.blackboard) },
+  { key: "profile", label: "资料", hint: "名称与头像", present: (data) => isObject(data.profile) },
+  { key: "appearance", label: "外观", hint: "主题与字体", present: (data) => isObject(data.appearance) },
+  { key: "settings", label: "偏好设置", hint: "回复与主动", present: (data) => isObject(data.settings) },
+  { key: "home", label: "首页布局", hint: "图标与模块", present: (data) => isObject(data.home) },
+  { key: "mail", label: "邮箱", hint: "信件", present: (data) => isObject(data.mail) },
+  { key: "ledger", label: "记账", hint: "余额与流水", present: (data) => isObject(data.ledger) },
+  { key: "calendar", label: "日历手账", hint: "手账与经期", present: (data) => isObject(data.calendar) },
+  { key: "gifts", label: "礼物柜", hint: "礼物", present: (data) => isObject(data.gifts) },
+  { key: "moments", label: "朋友圈", hint: "动态", present: (data) => isObject(data.moments) },
+  { key: "entertainment", label: "娱乐", hint: "测试与问卷", present: (data) => isObject(data.entertainment) },
+  { key: "shop", label: "商城", hint: "购物车与订单", present: (data) => isObject(data.shop) },
+];
+
+function dataModulesIn(source) {
+  if (!isObject(source)) return [];
+  return DATA_MODULES.filter((module) => {
+    try {
+      return module.present(source);
+    } catch (error) {
+      return false;
+    }
+  }).map((module) => module.key);
+}
+
+function collectUserData(modules = null) {
+  const selected = Array.isArray(modules) ? new Set(modules) : null;
+  const has = (key) => !selected || selected.has(key);
+  const data = {};
+  if (has("profile")) data.profile = { ...S.profile };
+  if (has("appearance")) data.appearance = { ...S.appearance };
+  if (has("settings")) {
+    const settings = { ...S.settings };
+    delete settings.notify;
+    delete settings.keepAlive;
+    data.settings = settings;
+  }
+  if (has("home")) {
+    data.home = {
       order: S.home.order,
       pages: S.home.pages,
       page: S.home.page,
       modulePage: S.home.modulePage,
       moduleOrder: S.home.moduleOrder,
       phrase: S.home.phrase,
-    },
-    blackboard: { notes: S.blackboard.notes },
-    cards: {
+    };
+  }
+  if (has("blackboard")) data.blackboard = { notes: S.blackboard.notes };
+  if (has("cards")) {
+    const builtinSignatures = builtinCardSignatures();
+    data.cards = {
       groups: (S.cards.groups || []).filter((group) => !isBuiltinGroup(group)),
       cards: (S.cards.cards || []).filter((card) => !isBuiltinCard(card, builtinSignatures)),
-    },
-    chat: { messages: S.chat.messages },
-    mail: {
+    };
+  }
+  if (has("chat")) data.chat = { messages: S.chat.messages };
+  if (has("mail")) {
+    data.mail = {
       letters: S.mail.letters,
       settings: S.mail.settings,
-    },
-    ledger: {
+    };
+  }
+  if (has("ledger")) {
+    data.ledger = {
       balance: S.ledger.balance,
       transactions: S.ledger.transactions,
-    },
-    calendar: {
+    };
+  }
+  if (has("calendar")) {
+    data.calendar = {
       entries: cleanCalendarEntries(S.calendar.entries),
       anniversaries: S.calendar.anniversaries,
       periods: S.calendar.periods,
-    },
-    gifts: { items: S.gifts.items },
-    entertainment: {
+    };
+  }
+  if (has("gifts")) data.gifts = { items: S.gifts.items };
+  if (has("entertainment")) {
+    data.entertainment = {
       tests: S.entertainment.tests,
       surveys: S.entertainment.surveys,
-    },
-    moments: {
+    };
+  }
+  if (has("moments")) {
+    data.moments = {
       background: S.moments.background,
       posts: S.moments.posts,
-    },
-    memories: { items: S.memories.items },
-    shop: {
+    };
+  }
+  if (has("memories")) data.memories = { items: S.memories.items };
+  if (has("shop")) {
+    data.shop = {
       custom: S.shop.custom,
       cart: S.shop.cart,
       orders: S.shop.orders,
-    },
-    homeRoom: {
-      colors: S.homeRoom.colors,
-      whispers: (S.homeRoom.whispers || []).filter((item) => !String(item.id || "").startsWith(DEFAULT_WHISPER_PREFIX)),
-      deepChat: S.homeRoom.deepChat,
-    },
-  };
+    };
+  }
+  if (has("homeRoom") || has("whispers") || has("deepChat")) {
+    const homeRoom = {};
+    if (has("homeRoom")) {
+      homeRoom.colors = S.homeRoom.colors;
+      homeRoom.stats = S.homeRoom.stats;
+    }
+    if (has("whispers")) {
+      homeRoom.whispers = (S.homeRoom.whispers || []).filter((item) => !String(item.id || "").startsWith(DEFAULT_WHISPER_PREFIX));
+    }
+    if (has("deepChat")) homeRoom.deepChat = S.homeRoom.deepChat;
+    data.homeRoom = homeRoom;
+  }
+  return data;
 }
 
-function buildImportedState(source) {
-  const next = makeDefaultState();
-  const builtinSignatures = builtinCardSignatures();
-  if (isObject(source.profile)) next.profile = deepMerge(next.profile, source.profile);
-  if (isObject(source.appearance)) next.appearance = deepMerge(next.appearance, source.appearance);
-  if (isObject(source.settings)) {
+function buildImportedState(source, modules = null) {
+  const selected = Array.isArray(modules) ? new Set(modules) : null;
+  const has = (key) => !selected || selected.has(key);
+  // 只导入勾选的内容时，未勾选的部分保留当前数据。
+  const next = selected ? deepMerge(makeDefaultState(), S) : makeDefaultState();
+  const builtinSignatures = has("cards") ? builtinCardSignatures() : null;
+  if (has("profile") && isObject(source.profile)) next.profile = deepMerge(next.profile, source.profile);
+  if (has("appearance") && isObject(source.appearance)) next.appearance = deepMerge(next.appearance, source.appearance);
+  if (has("settings") && isObject(source.settings)) {
     next.settings = deepMerge(next.settings, source.settings);
     delete next.settings.notify;
     delete next.settings.keepAlive;
   }
-  if (isObject(source.home)) {
+  if (has("home") && isObject(source.home)) {
     const home = {};
     for (const key of ["order", "pages", "page", "modulePage", "moduleOrder", "phrase"]) {
       if (key in source.home) home[key] = source.home[key];
     }
     next.home = deepMerge(next.home, home);
   }
-  if (isObject(source.blackboard) && Array.isArray(source.blackboard.notes)) {
+  if (has("blackboard") && isObject(source.blackboard) && Array.isArray(source.blackboard.notes)) {
     next.blackboard.notes = source.blackboard.notes;
   }
-  if (isObject(source.cards)) {
+  if (has("cards") && isObject(source.cards)) {
     if (Array.isArray(source.cards.groups)) {
       const existingGroups = new Set(next.cards.groups.map((group) => group.id));
       source.cards.groups
@@ -7915,40 +8058,43 @@ function buildImportedState(source) {
         });
     }
   }
-  if (isObject(source.chat) && Array.isArray(source.chat.messages)) {
+  if (has("chat") && isObject(source.chat) && Array.isArray(source.chat.messages)) {
     next.chat.messages = source.chat.messages;
   }
-  if (isObject(source.mail)) {
+  if (has("mail") && isObject(source.mail)) {
     if (Array.isArray(source.mail.letters)) next.mail.letters = source.mail.letters;
     if (isObject(source.mail.settings)) next.mail.settings = deepMerge(next.mail.settings, source.mail.settings);
   }
-  if (isObject(source.ledger)) {
+  if (has("ledger") && isObject(source.ledger)) {
     if (Number.isFinite(Number(source.ledger.balance))) next.ledger.balance = Number(source.ledger.balance);
     if (Array.isArray(source.ledger.transactions)) next.ledger.transactions = source.ledger.transactions;
   }
-  if (isObject(source.calendar)) {
+  if (has("calendar") && isObject(source.calendar)) {
     next.calendar.entries = cleanCalendarEntries(source.calendar.entries);
     if (Array.isArray(source.calendar.anniversaries)) next.calendar.anniversaries = source.calendar.anniversaries;
     if (Array.isArray(source.calendar.periods)) next.calendar.periods = source.calendar.periods;
   }
-  if (isObject(source.gifts) && Array.isArray(source.gifts.items)) next.gifts.items = source.gifts.items;
-  if (isObject(source.entertainment)) {
+  if (has("gifts") && isObject(source.gifts) && Array.isArray(source.gifts.items)) next.gifts.items = source.gifts.items;
+  if (has("entertainment") && isObject(source.entertainment)) {
     if (Array.isArray(source.entertainment.tests)) next.entertainment.tests = source.entertainment.tests;
     if (Array.isArray(source.entertainment.surveys)) next.entertainment.surveys = source.entertainment.surveys;
   }
-  if (isObject(source.moments)) {
+  if (has("moments") && isObject(source.moments)) {
     if (typeof source.moments.background === "string") next.moments.background = source.moments.background;
     if (Array.isArray(source.moments.posts)) next.moments.posts = source.moments.posts;
   }
-  if (isObject(source.memories) && Array.isArray(source.memories.items)) next.memories.items = source.memories.items;
-  if (isObject(source.shop)) {
+  if (has("memories") && isObject(source.memories) && Array.isArray(source.memories.items)) next.memories.items = source.memories.items;
+  if (has("shop") && isObject(source.shop)) {
     if (Array.isArray(source.shop.custom)) next.shop.custom = source.shop.custom;
     if (Array.isArray(source.shop.cart)) next.shop.cart = source.shop.cart;
     if (Array.isArray(source.shop.orders)) next.shop.orders = source.shop.orders;
   }
   if (isObject(source.homeRoom)) {
-    if (isObject(source.homeRoom.colors)) next.homeRoom.colors = deepMerge(next.homeRoom.colors, source.homeRoom.colors);
-    if (Array.isArray(source.homeRoom.whispers)) {
+    if (has("homeRoom")) {
+      if (isObject(source.homeRoom.colors)) next.homeRoom.colors = deepMerge(next.homeRoom.colors, source.homeRoom.colors);
+      if (isObject(source.homeRoom.stats)) next.homeRoom.stats = deepMerge(next.homeRoom.stats, source.homeRoom.stats);
+    }
+    if (has("whispers") && Array.isArray(source.homeRoom.whispers)) {
       const existingWhispers = new Set(next.homeRoom.whispers.map((item) => item.id));
       source.homeRoom.whispers
         .filter((item) => item && item.id && !String(item.id).startsWith(DEFAULT_WHISPER_PREFIX) && !existingWhispers.has(item.id))
@@ -7957,32 +8103,99 @@ function buildImportedState(source) {
           existingWhispers.add(item.id);
         });
     }
-    if (Array.isArray(source.homeRoom.deepChat)) next.homeRoom.deepChat = source.homeRoom.deepChat;
+    if (has("deepChat") && Array.isArray(source.homeRoom.deepChat)) next.homeRoom.deepChat = source.homeRoom.deepChat;
   }
   return next;
 }
 
-function exportAllData() {
+function openExportDataSheet() {
+  const selected = new Set(DATA_MODULES.map((module) => module.key));
+  showSheet({
+    title: "导出用户数据",
+    body: `
+      <p class="hint-text">勾选要导出的内容，没勾选的不会写进文件。</p>
+      <div class="export-types">
+        ${DATA_MODULES.map((module) => `
+          <label class="export-type">
+            <input type="checkbox" data-data-module="${module.key}" checked>
+            <span>${module.label}</span>
+            <b>${module.hint}</b>
+          </label>
+        `).join("")}
+      </div>
+    `,
+    actions: `<button class="btn ghost" data-sheet-close>取消</button><button class="btn primary" id="doExportData">导出所选</button>`,
+    onMount(host) {
+      host.querySelectorAll("[data-data-module]").forEach((input) => {
+        input.addEventListener("change", () => {
+          if (input.checked) selected.add(input.dataset.dataModule);
+          else selected.delete(input.dataset.dataModule);
+        });
+      });
+      host.querySelector("#doExportData")?.addEventListener("click", () => {
+        const chosen = DATA_MODULES.map((module) => module.key).filter((key) => selected.has(key));
+        if (!chosen.length) {
+          toast("至少选一项");
+          return;
+        }
+        closeSheet();
+        setTimeout(() => exportAllData(chosen), 80);
+      });
+    },
+  });
+}
+
+function exportAllData(modules = null) {
+  const data = collectUserData(modules);
   const payload = {
     format: "mengjian-user-data",
     version: 3,
     exportedAt: new Date().toISOString(),
     source: "梦间",
-    data: collectUserData(),
+    modules: Array.isArray(modules) ? modules : dataModulesIn(data),
+    data,
   };
   downloadFile(`梦间-用户数据-${dateKey()}.json`, JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
   toast("已导出用户数据");
 }
 
-function importAllData() {
-  pickFile(".json,application/json", (file) => {
-    readFileText(file, (text) => {
-      try {
-        const parsed = JSON.parse(text);
-        if (!isObject(parsed)) throw new Error("invalid");
-        const source = isObject(parsed.data) ? parsed.data : parsed;
-        showConfirm("导入用户数据", "当前对话、字卡和用户设置会被导入的数据覆盖。", "导入", async () => {
-          const merged = buildImportedState(source);
+function openImportDataSheet(source) {
+  const available = dataModulesIn(source);
+  if (!available.length) {
+    toast("文件里没有可导入的内容");
+    return;
+  }
+  const selected = new Set(available);
+  showSheet({
+    title: "导入用户数据",
+    body: `
+      <p class="hint-text">勾选要恢复的内容，没勾选的部分会保留当前数据。</p>
+      <div class="export-types">
+        ${DATA_MODULES.filter((module) => available.includes(module.key)).map((module) => `
+          <label class="export-type">
+            <input type="checkbox" data-data-module="${module.key}" checked>
+            <span>${module.label}</span>
+            <b>${module.hint}</b>
+          </label>
+        `).join("")}
+      </div>
+    `,
+    actions: `<button class="btn ghost" data-sheet-close>取消</button><button class="btn primary" id="doImportData">导入所选</button>`,
+    onMount(host) {
+      host.querySelectorAll("[data-data-module]").forEach((input) => {
+        input.addEventListener("change", () => {
+          if (input.checked) selected.add(input.dataset.dataModule);
+          else selected.delete(input.dataset.dataModule);
+        });
+      });
+      host.querySelector("#doImportData")?.addEventListener("click", () => {
+        const chosen = available.filter((key) => selected.has(key));
+        if (!chosen.length) {
+          toast("至少选一项");
+          return;
+        }
+        showConfirm("导入用户数据", "只会覆盖勾选的内容，其余保持当前数据。", "导入", async () => {
+          const merged = buildImportedState(source, chosen);
           merged.savedAt = Date.now();
           S = merged;
           ensureState();
@@ -7995,6 +8208,19 @@ function importAllData() {
           closeSheet();
           toast("已导入用户数据");
         });
+      });
+    },
+  });
+}
+
+function importAllData() {
+  pickFile(".json,application/json", (file) => {
+    readFileText(file, (text) => {
+      try {
+        const parsed = JSON.parse(text);
+        if (!isObject(parsed)) throw new Error("invalid");
+        const source = isObject(parsed.data) ? parsed.data : parsed;
+        openImportDataSheet(source);
       } catch (error) {
         toast("文件无法读取");
       }
@@ -9321,6 +9547,7 @@ function renderHomeRoomApp() {
         <button class="icon-btn" data-back aria-label="返回">${icon("back", 20)}</button>
         <div class="header-main"><div class="app-title">小家</div></div>
         <div class="header-actions">
+          <button class="icon-btn" id="roomCardsBtn" aria-label="字卡">${icon("cards", 18)}</button>
           <button class="icon-btn" id="roomWhispersBtn" aria-label="密语">${icon("whisper", 18)}</button>
         </div>
       </header>
@@ -9348,6 +9575,29 @@ function renderHomeRoomApp() {
       </div>
     </div>
   `;
+}
+
+function openRoomCardsSheet() {
+  const total = (S.cards.cards || []).length;
+  const emojiCount = (S.cards.cards || []).filter((card) => card.type === "emoji").length;
+  showSheet({
+    title: "小家的字卡",
+    body: `
+      <p class="hint-text">字卡会参与小家里的回应和便签表情。当前共 ${total} 张，其中表情 ${emojiCount} 张。</p>
+      <div class="setting-field-row"><span class="row-label">导入文件</span><span class="row-value">JSON / TXT</span></div>
+    `,
+    actions: `<button class="btn ghost" data-sheet-close>关闭</button><button class="btn primary" id="roomImportCardsBtn">${icon("upload", 15)}导入字卡</button>`,
+    onMount(host) {
+      host.querySelector("#roomImportCardsBtn")?.addEventListener("click", () => {
+        closeSheet();
+        setTimeout(() => {
+          importCardsFile(() => {
+            if (currentApp() === "homeRoom") renderApp();
+          });
+        }, 100);
+      });
+    },
+  });
 }
 
 function renderWhisperLibrary() {
@@ -9485,6 +9735,7 @@ function bindHomeRoomApp() {
     ui.homeRoomView = "whispers";
     renderApp();
   });
+  $("#roomCardsBtn")?.addEventListener("click", openRoomCardsSheet);
 }
 
 function showRoomBubble(text) {
@@ -10522,6 +10773,7 @@ function catchUpTimers() {
   if (S.shop.nextPartnerAt && S.shop.nextPartnerAt <= now) {
     fireShopPartner();
   }
+  processBlackboardReplies();
   checkCalendarProactive();
 }
 

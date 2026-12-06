@@ -35,7 +35,7 @@
   --shadow-soft: 0 10px 30px rgba(38, 32, 25, 0.08);
   --font-ui: "Songti SC", "STSong", "SimSun", "Noto Serif SC", serif;
   --font-bubble: var(--font-ui);
-  --font-note: "FZShuTi", "方正舒体", "STXingkai", "华文行楷", "Yuanti SC", "YouYuan", "幼圆", "STKaiti", "华文楷体", "KaiTi", "楷体", cursive;
+  --font-note: "YouYuan", "幼圆", "Yuanti SC", "Microsoft YaHei", "微软雅黑", sans-serif;
   --fs: 15px;
   --radius: 22px;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -4318,31 +4318,34 @@ svg {
   background: rgba(255, 255, 255, 0.92);
 }
 
-.bb-note-text {
+.bb-note-bar {
   position: absolute;
-  inset: 23px 7px 6px;
-  overflow: hidden;
-  font-family: var(--font-note);
-  font-size: 12.5px;
-  line-height: 1.34;
-  letter-spacing: 0.02em;
-  text-align: center;
-  word-break: break-word;
+  left: 12%;
+  right: 12%;
+  top: 50%;
+  height: 9px;
+  transform: translateY(-50%);
+  border-radius: 1px;
+  background: var(--note-bar, #8f7a52);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.14);
+  pointer-events: none;
 }
 
 .bb-crayon {
   position: absolute;
-  right: 18px;
-  bottom: 12px;
+  right: -7px;
+  bottom: -11px;
   z-index: 4;
-  width: 62px;
-  height: 68px;
+  width: 46px;
+  height: 50px;
   display: grid;
   place-items: center;
   padding: 0;
   border: 0;
   background: transparent;
-  transform: rotate(52deg);
+  transform: rotate(48deg);
   transform-origin: 50% 50%;
   filter: drop-shadow(-2px 4px 2px rgba(0, 0, 0, 0.38));
   cursor: pointer;
@@ -4350,12 +4353,12 @@ svg {
 }
 
 .bb-crayon svg {
-  width: 32px;
-  height: 60px;
+  width: 24px;
+  height: 48px;
 }
 
 .bb-crayon:active {
-  transform: rotate(52deg) translateY(2px) scale(0.96);
+  transform: rotate(48deg) translateY(2px) scale(0.96);
 }
 
 .bb-editor textarea {
