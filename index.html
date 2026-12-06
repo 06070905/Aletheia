@@ -6,8 +6,34 @@
   <meta name="theme-color" content="#111111">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mengjian-build" content="20261206-01">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
   <title>梦间</title>
-  <link rel="stylesheet" href="style.css?v=20261204-9">
+  <script>
+    // 新版本部署后，若浏览器还拿着旧的页面实例/缓存，刷新一次以加载新资源。
+    // 本地单文件（file:）不参与，避免离线打开时反复跳转。
+    (function () {
+      try {
+        if (location.protocol === "file:") return;
+        var meta = document.querySelector('meta[name="mengjian-build"]');
+        var build = meta ? meta.getAttribute("content") : "";
+        if (!build) return;
+        var key = "mengjian.build.seen";
+        var seen = localStorage.getItem(key);
+        if (seen && seen !== build) {
+          localStorage.setItem(key, build);
+          var url = new URL(location.href);
+          url.searchParams.set("_u", build);
+          location.replace(url.toString());
+          return;
+        }
+        localStorage.setItem(key, build);
+      } catch (error) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css?v=20261206-01">
 </head>
 <body>
   <div class="stage">
@@ -60,7 +86,7 @@
   </div>
 
   <input type="file" id="globalFile" hidden>
-  <script src="notify-plugin.js?v=20261204-9"></script>
-  <script src="app.js?v=20261204-9"></script>
+  <script src="notify-plugin.js?v=20261206-01"></script>
+  <script src="app.js?v=20261206-01"></script>
 </body>
 </html>

@@ -199,14 +199,20 @@ let autoCompressRunning = false;
 let lastAutoCompressAt = 0;
 let skipSaveOnUnload = false;
 let stateDBPromise = null;
+let stateDB = null;
 let idbSaveTimer = null;
 let idbLastQueued = null;
+let idbFlushPromise = null;
 let idbRestored = false;
 let idbRetryAfter = 0;
 let loadStateError = false;
 let storageSyncTimer = null;
 let lastIdbStamp = 0;
 let autoBackupTimer = null;
+// 本次页面加载时所基于的已落盘时间戳。用于阻止旧页面/旧缓存
+// 在退出或后台切回时用过期快照覆盖更新的数据。
+let baseStamp = 0;
+let bootHadLocalState = false;
 
 /* ---------- Defaults ---------- */
 
@@ -331,6 +337,9 @@ function makeDefaultState() {
       modulePage: 0,
       moduleOrder: ["clock", "greeting", "couple", "phrase"],
       phrase: "想见你，在每一个梦里。",
+    },
+    blackboard: {
+      notes: [],
     },
     badges: {
       chat: 0,
@@ -517,14 +526,38 @@ function readChatBackup() {
 
 function openStateDB() {
   if (!window.indexedDB) return Promise.resolve(null);
+  if (stateDB) return Promise.resolve(stateDB);
   if (stateDBPromise) return stateDBPromise;
-  if (Date.now() < idbRetryAfter) return Promise.resolve(null);
+  if (idbRetryAfter && Date.now() < idbRetryAfter) return Promise.resolve(null);
   stateDBPromise = new Promise((resolve) => {
     let settled = false;
-    const done = (db) => {
-      if (settled) return;
-      settled = true;
-      resolve(db);
+    let timedOut = false;
+    const succeed = (db) => {
+      stateDB = db;
+      idbRestored = true;
+      idbRetryAfter = 0;
+      if (!settled) {
+        settled = true;
+        resolve(db);
+        return;
+      }
+      if (timedOut) {
+        // 移动端首次打开 IndexedDB 可能超过等待时间。此时再补做一次备份，
+        // 本地没有数据时优先尝试从备用存储恢复。
+        stateDBPromise = Promise.resolve(db);
+        restoreFromIndexedDb({ force: !bootHadLocalState })
+          .then((changed) => {
+            if (!changed) return;
+            // 把恢复出来的数据立刻写回本地，避免下次启动时被默认数据盖过。
+            saveState({ force: true });
+            baseStamp = Number(S.savedAt) || 0;
+            applyAppearance();
+            renderHome();
+            if (currentApp()) renderApp();
+          })
+          .catch(() => {});
+        autoBackupTick();
+      }
     };
     try {
       const request = indexedDB.open(IDB_NAME, IDB_VERSION);
@@ -542,24 +575,42 @@ function openStateDB() {
       };
       request.onsuccess = () => {
         const db = request.result;
-        db.onversionchange = () => db.close();
-        done(db);
+        db.onversionchange = () => {
+          try { db.close(); } catch (error) {}
+          if (stateDB === db) stateDB = null;
+          stateDBPromise = null;
+        };
+        succeed(db);
       };
-      request.onerror = () => done(null);
-      request.onblocked = () => done(null);
-      setTimeout(() => done(null), 1500);
+      request.onerror = () => {
+        if (!settled) {
+          settled = true;
+          resolve(null);
+        }
+        stateDBPromise = null;
+        idbRetryAfter = Date.now() + 12000;
+      };
+      request.onblocked = () => {
+        // 旧连接还没释放数据库时不要立即判失败，继续等待它关闭。
+      };
+      setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        timedOut = true;
+        resolve(null);
+        if (!stateDB) {
+          // 释放等待中的 Promise，稍后重试；真正的连接成功后仍会补做备份。
+          stateDBPromise = null;
+          idbRetryAfter = Date.now() + 12000;
+        }
+      }, 8000);
     } catch (error) {
-      done(null);
-    }
-  });
-  // 打开失败时清空缓存，稍后再重试；成功则标记备用存储可用。
-  stateDBPromise.then((db) => {
-    if (db) {
-      idbRestored = true;
-      idbRetryAfter = 0;
-    } else {
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
       stateDBPromise = null;
-      idbRetryAfter = Date.now() + 15000;
+      idbRetryAfter = Date.now() + 12000;
     }
   });
   return stateDBPromise;
@@ -599,27 +650,50 @@ async function idbGet(key) {
 async function closeStateDB() {
   const promise = stateDBPromise;
   stateDBPromise = null;
+  const db = stateDB;
+  stateDB = null;
+  if (db) {
+    try { db.close(); } catch (error) {}
+  }
   if (!promise) return;
   try {
-    const db = await promise;
-    db?.close();
+    const opened = await promise;
+    if (opened && opened !== db) opened.close();
   } catch (error) {}
 }
 
+function deleteStateDB() {
+  return new Promise((resolve) => {
+    if (!window.indexedDB) {
+      resolve(false);
+      return;
+    }
+    try {
+      const request = indexedDB.deleteDatabase(IDB_NAME);
+      request.onsuccess = () => resolve(true);
+      request.onerror = () => resolve(false);
+      request.onblocked = () => resolve(false);
+    } catch (error) {
+      resolve(false);
+    }
+  });
+}
+
 function queueIdbBackup(savedAt, payload, messages) {
-  // 备用存储尚未成功打开时不要写入，避免用当前（可能是默认）数据覆盖已有备份。
-  if (!idbRestored) return;
+  // 备用存储尚未完成首次打开时先不写入，避免用当前（可能是默认）数据
+  // 覆盖已有备份；打开成功后由 autoBackupTick 补写。
+  if (!idbRestored) {
+    openStateDB().catch(() => {});
+    return;
+  }
   idbLastQueued = {
     savedAt,
     payload,
     messages: Array.isArray(messages) ? messages : [],
     at: Date.now(),
   };
-  if (idbSaveTimer) clearTimeout(idbSaveTimer);
-  idbSaveTimer = setTimeout(() => {
-    idbSaveTimer = null;
-    flushIdbBackup();
-  }, 350);
+  // 移动端页面进入后台后定时器随时会被冻结，所以不再延迟写入。
+  flushIdbBackup().catch(() => {});
 }
 
 async function flushIdbBackup() {
@@ -633,8 +707,18 @@ async function flushIdbBackup() {
     clearTimeout(idbSaveTimer);
     idbSaveTimer = null;
   }
-  if (!queued || !idbRestored) return false;
-  return Promise.all([
+  if (!queued || !idbRestored) {
+    // 队列为空通常表示刚刚已经立刻写入过；等待正在进行的写入结束再判断。
+    if (!queued && idbRestored) {
+      if (idbFlushPromise) {
+        const ok = await idbFlushPromise.catch(() => false);
+        if (ok) return true;
+      }
+      return (Number(S.savedAt) || 0) <= lastIdbStamp;
+    }
+    return false;
+  }
+  const task = Promise.all([
     idbPut("main", { savedAt: queued.savedAt, payload: queued.payload, at: queued.at }),
     idbPut("chat", { savedAt: queued.savedAt, messages: queued.messages, at: queued.at }),
   ])
@@ -643,12 +727,21 @@ async function flushIdbBackup() {
       return results.every(Boolean);
     })
     .catch(() => false);
+  idbFlushPromise = task;
+  try {
+    return await task;
+  } finally {
+    if (idbFlushPromise === task) idbFlushPromise = null;
+  }
 }
 
 // 每隔几秒静默备份一次到 IndexedDB。只有数据有变化时才写入，
 // 整个过程不弹提示，避免打扰。
 function autoBackupTick() {
-  if (!idbRestored) return;
+  if (!idbRestored) {
+    openStateDB().catch(() => {});
+    return;
+  }
   const stamp = Number(S.savedAt) || 0;
   if (!stamp || stamp <= lastIdbStamp) return;
   let payload = "";
@@ -687,20 +780,32 @@ async function restoreFromIndexedDb(options = {}) {
   const chatStamp = Number(chatRecord?.savedAt) || 0;
   const chatMessages = Array.isArray(chatRecord?.messages) ? chatRecord.messages : null;
   const currentStamp = Number(S.savedAt) || 0;
+  const localEmpty = !bootHadLocalState;
 
-  if (idbState && (force || idbStamp > currentStamp + 20)) {
+  if (idbState && (force || localEmpty || idbStamp > currentStamp + 20)) {
     S = deepMerge(makeDefaultState(), idbState);
     S.savedAt = Math.max(idbStamp, Number(S.savedAt) || 0);
     changed = true;
   }
-  if (chatMessages && (force || chatStamp > (Number(S.savedAt) || 0) + 20)) {
+  if (chatMessages && (force || localEmpty || chatStamp > (Number(S.savedAt) || 0) + 20)) {
     S.chat = S.chat || {};
     S.chat.messages = chatMessages;
     S.savedAt = Math.max(Number(S.savedAt) || 0, chatStamp);
     changed = true;
   }
-  if (changed) ensureState();
+  if (changed) {
+    ensureState();
+    baseStamp = Number(S.savedAt) || 0;
+  }
   return changed;
+}
+
+function persistedMetaStamp() {
+  try {
+    return Number(localStorage.getItem(STORAGE_META_KEY)) || 0;
+  } catch (error) {
+    return 0;
+  }
 }
 
 function persistedStamp() {
@@ -721,6 +826,7 @@ function syncFromStorageIfNewer(options = {}) {
   if ((Number(next.savedAt) || 0) <= (Number(S.savedAt) || 0) + 20) return false;
   S = next;
   ensureState();
+  baseStamp = Number(S.savedAt) || 0;
   if (render) {
     applyAppearance();
     renderHome();
@@ -760,7 +866,16 @@ function loadState() {
   return merged;
 }
 
+bootHadLocalState = (() => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return Boolean(raw && raw !== "null" && raw.length > 2);
+  } catch (error) {
+    return false;
+  }
+})();
 let S = loadState();
+baseStamp = Number(S.savedAt) || 0;
 
 function normalizeHomePages() {
   const valid = new Set(APP_DEFS.map((app) => app.id));
@@ -808,6 +923,28 @@ function ensureState() {
   S.home.modulePage = clamp(S.home.modulePage, 0, Math.max(0, (S.home.pages?.length || 1) - 1));
   if (typeof S.home.phrase !== "string") S.home.phrase = defaults.home.phrase;
 
+  S.blackboard = S.blackboard || {};
+  if (!Array.isArray(S.blackboard.notes)) S.blackboard.notes = [];
+  S.blackboard.notes = S.blackboard.notes.filter((note) => note && typeof note.text === "string" && note.text.trim());
+  const blackboardSeen = new Set();
+  S.blackboard.notes.forEach((note, index) => {
+    if (!note.id || blackboardSeen.has(note.id)) note.id = uid("bb");
+    blackboardSeen.add(note.id);
+    if (!Number.isFinite(note.x)) note.x = 0.06 + (index % 3) * 0.22;
+    if (!Number.isFinite(note.y)) note.y = 0.08 + Math.floor(index / 3) * 0.28;
+    if (!Number.isFinite(note.w)) note.w = 0.3;
+    if (!Number.isFinite(note.h)) note.h = 0.42;
+    note.x = clamp(note.x, 0, 0.98);
+    note.y = clamp(note.y, 0, 0.98);
+    note.w = clamp(note.w, 0.18, 0.46);
+    note.h = clamp(note.h, 0.26, 0.6);
+    if (!Number.isFinite(note.rot)) note.rot = 0;
+    if (typeof note.color !== "string" || !/^#[0-9a-f]{3,8}$/i.test(note.color)) note.color = "#f0dfae";
+    if (typeof note.emoji !== "string") note.emoji = "";
+    note.favorite = !!note.favorite;
+    if (!Number.isFinite(note.createdAt)) note.createdAt = Date.now();
+  });
+
   if (!S.badges || typeof S.badges !== "object") S.badges = { chat: 0, mail: 0, moments: 0, memories: 0, shop: 0 };
   for (const key of ["chat", "mail", "moments", "memories", "shop"]) {
     S.badges[key] = Math.max(0, Number(S.badges[key]) || 0);
@@ -819,7 +956,8 @@ function ensureState() {
   if (!Array.isArray(S.cards.cards)) S.cards.cards = [];
   S.cards.cards.forEach((card, index) => {
     if (!card.id) card.id = uid("c");
-    if (!card.groupId) card.groupId = S.cards.groups[0].id;
+    // 没有分组就保持无分组，不能自动塞进第一个分组，否则保存后会串组。
+    if (typeof card.groupId !== "string") card.groupId = "";
     if (!Number.isFinite(card.order)) card.order = index;
     if (typeof card.note !== "string") card.note = "";
   });
@@ -1503,6 +1641,18 @@ async function compressAllImages(options = {}) {
 }
 function saveState(options = {}) {
   const stamp = !options || options.stamp !== false;
+  // 部署新版本后，仍开着的旧页面或浏览器缓存的旧脚本可能拿着过期快照。
+  // 写入前先确认磁盘上的数据是否比自己更新；如果是，先同步回来，
+  // 避免旧页面退出时把新数据覆盖掉。
+  const remoteStamp = persistedMetaStamp();
+  const knownStamp = Number(baseStamp) || 0;
+  if (!options?.force && remoteStamp > knownStamp + 20 && remoteStamp > (Number(S.savedAt) || 0) + 20) {
+    const latest = loadState();
+    if ((Number(latest.savedAt) || 0) > (Number(S.savedAt) || 0) + 20) {
+      S = latest;
+      ensureState();
+    }
+  }
   if (stamp) S.savedAt = Date.now();
   const savedAt = Number(S.savedAt) || Date.now();
   const messages = Array.isArray(S.chat?.messages) ? S.chat.messages : [];
@@ -1516,10 +1666,12 @@ function saveState(options = {}) {
   }
 
   let payload = "";
+  let wroteMeta = false;
   try {
     payload = JSON.stringify(S);
     localStorage.setItem(STORAGE_KEY, payload);
     localStorage.setItem(STORAGE_META_KEY, String(savedAt));
+    wroteMeta = true;
   } catch (error) {
     console.warn("Unable to save state in localStorage", error);
     if (!payload) {
@@ -1537,6 +1689,7 @@ function saveState(options = {}) {
     }
   }
 
+  if (wroteMeta) baseStamp = savedAt;
   if (payload) queueIdbBackup(savedAt, payload, messages);
   return { savedAt, payload };
 }
@@ -1561,7 +1714,7 @@ function toast(message) {
   const host = $("#toastHost");
   if (!host) return;
   const item = document.createElement("div");
-  item.className = "toast";
+  item.className = message.length > 22 ? "toast toast-long" : "toast";
   item.textContent = message;
   host.appendChild(item);
   setTimeout(() => item.remove(), 2900);
@@ -1602,6 +1755,7 @@ function applyAppearance() {
 
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", resolved === "dark" ? "#0d0d0e" : "#efede8");
+  requestAnimationFrame(syncBlackboardHeight);
 }
 
 function resolveTheme() {
@@ -1660,6 +1814,226 @@ function homeModuleHTML(key) {
   return `<div class="home-module module-${key}" data-module="${key}">${body}${tools}</div>`;
 }
 
+const BLACKBOARD_COLORS = ["#f2e2b3", "#ecc9cf", "#c9dfc5", "#cbd9ea", "#e6d4ec", "#f0d8c2"];
+const BLACKBOARD_EMOJIS = ["🌙", "🫧", "🌿", "✨", "🍂", "🌼", "☁️", "🐾", "🍬", "🕯️", "🩹", "⭐"];
+
+function blackboardNotes() {
+  return Array.isArray(S.blackboard?.notes) ? S.blackboard.notes : [];
+}
+
+function blackboardNoteHTML(note, index) {
+  const style = [
+    `--note-x:${note.x}`,
+    `--note-y:${note.y}`,
+    `--note-w:${note.w}`,
+    `--note-h:${note.h}`,
+    `--note-rot:${note.rot}deg`,
+    `--note-color:${escapeAttr(note.color)}`,
+    `--note-z:${index + 1}`,
+  ].join(";");
+  return `
+    <div class="bb-note" data-bb-note="${escapeAttr(note.id)}" style="${style}" role="button" tabindex="0" aria-label="查看便签">
+      <span class="bb-note-actions">
+        <button type="button" class="bb-note-btn ${note.favorite ? "on" : ""}" data-bb-fav="${escapeAttr(note.id)}" aria-label="${note.favorite ? "取消收藏" : "收藏"}">${icon("star", 11)}</button>
+        <button type="button" class="bb-note-btn" data-bb-del="${escapeAttr(note.id)}" aria-label="删除">${icon("trash", 11)}</button>
+      </span>
+      <span class="bb-note-text">${escapeHTML(note.text)}</span>
+    </div>
+  `;
+}
+
+function blackboardNotesHTML() {
+  return blackboardNotes().map((note, index) => blackboardNoteHTML(note, index)).join("");
+}
+
+function blackboardHTML() {
+  return `
+    <section class="home-blackboard" id="homeBlackboard" aria-label="黑板">
+      <div class="bb-frame">
+        <div class="bb-surface" id="bbSurface">
+          <div class="bb-notes" id="bbNotes">${blackboardNotesHTML()}</div>
+          <button type="button" class="bb-crayon" id="bbCrayon" aria-label="写一张便签">
+            <svg viewBox="0 0 56 96" shape-rendering="crispEdges" aria-hidden="true">
+              <rect x="12" y="5" width="32" height="7" fill="#2b211d"/>
+              <rect x="14" y="11" width="28" height="10" fill="#e7c3c8"/>
+              <rect x="14" y="21" width="28" height="53" fill="#b57f88"/>
+              <rect x="14" y="21" width="6" height="53" fill="#cf9ca3"/>
+              <rect x="36" y="21" width="6" height="53" fill="#8f5f68"/>
+              <rect x="14" y="34" width="28" height="8" fill="#f2eee6"/>
+              <rect x="18" y="36" width="18" height="2" fill="#b57f88"/>
+              <rect x="18" y="40" width="12" height="2" fill="#b57f88"/>
+              <rect x="14" y="73" width="28" height="2" fill="#8f5f68"/>
+              <path d="M14 75h28l-7 12H21Z" fill="#e7c3c8"/>
+              <path d="M21 87h14l-3 6h-8Z" fill="#cf9ca3"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+function syncBlackboardHeight() {
+  const surface = $("#bbSurface");
+  if (!surface) return;
+  const total = ["clock", "couple", "phrase"].reduce((sum, key) => {
+    const module = document.querySelector(`.module-${key}`);
+    return sum + (module ? module.offsetHeight : 0);
+  }, 0);
+  if (total <= 0) return;
+  surface.style.height = `${Math.max(132, Math.round(total) - 24)}px`;
+}
+
+function refreshBlackboard() {
+  const host = $("#bbNotes");
+  if (host) host.innerHTML = blackboardNotesHTML();
+  syncBlackboardHeight();
+}
+
+function blackboardRectOverlap(a, b, gap = 0) {
+  return a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
+}
+
+function blackboardOverlapArea(a, b, gap = 0) {
+  const width = Math.min(a.x + a.w + gap, b.x + b.w + gap) - Math.max(a.x - gap, b.x - gap);
+  const height = Math.min(a.y + a.h + gap, b.y + b.h + gap) - Math.max(a.y - gap, b.y - gap);
+  return width > 0 && height > 0 ? width * height : 0;
+}
+
+function blackboardPlacement(notes) {
+  const w = rand(0.21, 0.28);
+  const h = rand(0.3, 0.4);
+  let best = null;
+  let bestScore = Infinity;
+  for (let attempt = 0; attempt < 220; attempt += 1) {
+    const x = rand(0.03, 0.95 - w);
+    const y = rand(0.07, 0.9 - h);
+    // 右下角留给斜放的蜡笔，便签不要压在上面。
+    if (x + w > 0.72 && y + h > 0.5) continue;
+    const candidate = { x, y, w, h };
+    let score = 0;
+    for (const note of notes) {
+      if (blackboardRectOverlap(candidate, note, 0.015)) score += blackboardOverlapArea(candidate, note, 0.015);
+    }
+    if (score === 0) return candidate;
+    if (score < bestScore) {
+      bestScore = score;
+      best = candidate;
+    }
+  }
+  return best || { x: rand(0.03, 0.5), y: rand(0.06, 0.46), w, h };
+}
+
+function addBlackboardNote(text) {
+  const clean = String(text || "").trim().slice(0, 160);
+  if (!clean) return false;
+  const notes = blackboardNotes();
+  const place = blackboardPlacement(notes);
+  notes.push({
+    id: uid("bb"),
+    text: clean,
+    color: pick(BLACKBOARD_COLORS),
+    x: place.x,
+    y: place.y,
+    w: place.w,
+    h: place.h,
+    rot: rand(-4.2, 4.2),
+    favorite: false,
+    emoji: Math.random() < 0.58 ? pick(BLACKBOARD_EMOJIS) : "",
+    createdAt: Date.now(),
+  });
+  saveState();
+  refreshBlackboard();
+  return true;
+}
+
+function openBlackboardEditor() {
+  showSheet({
+    title: "粉笔字",
+    body: `<div class="bb-editor"><textarea id="bbEditorText" maxlength="160" rows="5" aria-label="便签文字"></textarea></div>`,
+    actions: `<button class="btn ghost" data-sheet-close>再想想</button><button class="btn primary" id="bbEditorSave">写上去</button>`,
+    onMount(host) {
+      const textarea = host.querySelector("#bbEditorText");
+      const save = () => {
+        if (addBlackboardNote(textarea?.value || "")) closeSheet();
+        else textarea?.focus();
+      };
+      host.querySelector("#bbEditorSave")?.addEventListener("click", save);
+      textarea?.addEventListener("keydown", (event) => {
+        if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+          event.preventDefault();
+          save();
+        }
+      });
+      setTimeout(() => textarea?.focus(), 260);
+    },
+  });
+}
+
+function toggleBlackboardFavorite(id) {
+  const note = blackboardNotes().find((item) => item.id === id);
+  if (!note) return;
+  note.favorite = !note.favorite;
+  const memoryIndex = S.memories.items.findIndex((item) => item.kind === "blackboard" && item.refId === id);
+  if (note.favorite) {
+    if (memoryIndex < 0) {
+      S.memories.items.push({
+        id: uid("mem"),
+        kind: "blackboard",
+        refId: id,
+        by: "me",
+        content: note.text,
+        color: note.color,
+        createdAt: note.createdAt,
+        savedAt: Date.now(),
+      });
+    }
+  } else if (memoryIndex >= 0) {
+    S.memories.items.splice(memoryIndex, 1);
+  }
+  saveState();
+  refreshBlackboard();
+}
+
+function deleteBlackboardNote(id) {
+  const index = blackboardNotes().findIndex((note) => note.id === id);
+  if (index < 0) return;
+  S.blackboard.notes.splice(index, 1);
+  S.memories.items = S.memories.items.filter((item) => !(item.kind === "blackboard" && item.refId === id));
+  saveState();
+  refreshBlackboard();
+  toast("黑板好像太满了，虽然舍不得，但是为了有更多新的回忆，先清掉这张吧。");
+}
+
+function openBlackboardNote(id) {
+  const note = blackboardNotes().find((item) => item.id === id);
+  if (!note) return;
+  showSheet({
+    title: "",
+    className: "bb-view-sheet",
+    body: `
+      <div class="bb-note-view" style="--note-color:${escapeAttr(note.color)}">
+        <p class="bb-note-view-text">${escapeHTML(note.text)}</p>
+        ${note.emoji ? `<span class="bb-note-view-emoji" aria-label="对方留下的小回应">${note.emoji}</span>` : ""}
+      </div>
+    `,
+    actions: `
+      <button class="btn ghost ${note.favorite ? "is-fav" : ""}" data-bb-view-fav="${escapeAttr(id)}">${icon("star", 15)}${note.favorite ? "已收藏" : "收藏"}</button>
+      <button class="btn danger" data-bb-view-del="${escapeAttr(id)}">${icon("trash", 15)}删除</button>
+    `,
+    onMount(host) {
+      host.querySelector("[data-bb-view-fav]")?.addEventListener("click", () => {
+        toggleBlackboardFavorite(id);
+        openBlackboardNote(id);
+      });
+      host.querySelector("[data-bb-view-del]")?.addEventListener("click", () => {
+        deleteBlackboardNote(id);
+        closeSheet();
+      });
+    },
+  });
+}
+
 function homePagesHTML() {
   const pages = S.home.pages || [];
   const modulePage = clamp(Number(S.home.modulePage) || 0, 0, Math.max(0, pages.length - 1));
@@ -1670,6 +2044,7 @@ function homePagesHTML() {
           ${S.home.moduleOrder.map((key) => homeModuleHTML(key)).join("")}
         </div>
       ` : ""}
+      ${index === Math.min(1, pages.length - 1) ? blackboardHTML() : ""}
       <div class="app-grid app-grid-rows-${Math.ceil(page.length / 4) || 1}">
         ${page.map((id) => {
           const app = APP_MAP[id];
@@ -1694,6 +2069,7 @@ function refreshHomeModules() {
   const host = $("#homeModules");
   if (host) host.innerHTML = S.home.moduleOrder.map((key) => homeModuleHTML(key)).join("");
   updateHomeInfo();
+  requestAnimationFrame(syncBlackboardHeight);
 }
 
 function updateHomeInfo() {
@@ -2063,6 +2439,36 @@ function bindHomeEvents() {
     if (event.target.closest("#homePhrase")) {
       if (ui.homeEditing) openPhraseSheet();
     }
+  });
+
+  pages.addEventListener("click", (event) => {
+    if (event.target.closest("#bbCrayon")) {
+      openBlackboardEditor();
+      return;
+    }
+    const favorite = event.target.closest("[data-bb-fav]");
+    if (favorite) {
+      toggleBlackboardFavorite(favorite.dataset.bbFav);
+      return;
+    }
+    const remove = event.target.closest("[data-bb-del]");
+    if (remove) {
+      deleteBlackboardNote(remove.dataset.bbDel);
+      return;
+    }
+    const note = event.target.closest("[data-bb-note]");
+    if (note) {
+      openBlackboardNote(note.dataset.bbNote);
+      return;
+    }
+  });
+
+  pages.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const note = event.target.closest("[data-bb-note]");
+    if (!note || event.target.closest("button")) return;
+    event.preventDefault();
+    openBlackboardNote(note.dataset.bbNote);
   });
 
   pages.addEventListener("click", (event) => {
@@ -3748,14 +4154,18 @@ function groupsForScope(scope) {
 function addCardRecord({ text, type = "text", groupId, note = "", image = "" }) {
   const clean = String(text || "").trim();
   if (!clean && !image) return false;
+  const requested = groupId ? S.cards.groups.find((item) => item.id === groupId) : null;
+  const group = GROUPED_CARD_TYPES.has(type) && requested && (requested.scope || "text") === type ? requested : null;
+  const groupKey = group ? group.id : "";
+  // 只把“同一分组里的同一张卡”视为重复。不同分组允许出现相同内容，
+  // 否则保存时会因为别的分组已有相同文字而跳到错误的分组。
   const duplicate = S.cards.cards.some((card) => {
     if (card.type !== type) return false;
+    if ((card.groupId || "") !== groupKey) return false;
     if (type === "sticker") return image ? card.image === image : normalizeText(card.text) === normalizeText(clean);
     return normalizeText(card.text) === normalizeText(clean);
   });
   if (duplicate) return false;
-  const requested = groupId ? S.cards.groups.find((item) => item.id === groupId) : null;
-  const group = GROUPED_CARD_TYPES.has(type) && requested && (requested.scope || "text") === type ? requested : null;
   S.cards.cards.push({
     id: uid("c"),
     groupId: group ? group.id : "",
@@ -4041,7 +4451,6 @@ function openAddCardSheet({ text = "", type = "text", groupId, onSaved = null } 
     ? ""
     : (initialGroups.find((group) => group.id === groupId)?.id
       || initialGroups.find((group) => group.name === preferredName)?.id
-      || initialGroups[0]?.id
       || "");
   showSheet({
     title: "添加内容",
@@ -4069,15 +4478,19 @@ function openAddCardSheet({ text = "", type = "text", groupId, onSaved = null } 
     onMount(host) {
       let currentType = type;
       const groupSelect = host.querySelector("#addCardGroup");
-      const paintGroups = () => {
+      const paintGroups = (preferred = "") => {
         const groups = groupsForScope(currentType);
+        const keep = groups.some((group) => group.id === preferred) ? preferred : "";
         groupSelect.innerHTML = `<option value="">无分组</option>${groups.map((group) => `<option value="${group.id}">${escapeHTML(group.name)}</option>`).join("")}`;
+        groupSelect.value = keep;
       };
+      paintGroups(selectedGroup);
       host.querySelectorAll("[data-add-type]").forEach((button) => {
         button.addEventListener("click", () => {
           currentType = button.dataset.addType;
           host.querySelectorAll("[data-add-type]").forEach((item) => item.classList.toggle("active", item === button));
-          paintGroups();
+          // 切换类型后不要沿用上一个类型的“同名分组”，避免存进错误分组。
+          paintGroups("");
           const field = host.querySelector("#addCardText");
           field.placeholder = currentType === "emoji" || currentType === "weather" || currentType === "mood" ? "输入一个表情" : currentType === "kaomoji" ? "输入一段颜文字" : currentType === "pat" ? "写一个拍一拍动作" : currentType === "emotion" ? "一种情绪" : currentType === "intent" ? "此刻的交流意图" : "写下一句话";
         });
@@ -4347,8 +4760,8 @@ function openCardMoreMenu() {
     body: `<div class="action-list">
       <button class="action-item" data-action="select">${icon("select", 17)}批量管理</button>
       <button class="action-item" data-action="batch">${icon("plus", 17)}批量添加</button>
-      <button class="action-item" data-action="import">${icon("upload", 17)}导入 TXT</button>
-      <button class="action-item" data-action="export">${icon("download", 17)}导出 TXT</button>
+      <button class="action-item" data-action="import">${icon("upload", 17)}导入 JSON</button>
+      <button class="action-item" data-action="export">${icon("download", 17)}导出 JSON</button>
       <button class="action-item" data-action="groups">${icon("folder", 17)}管理分组</button>
       <button class="action-item" data-action="dedupe">${icon("sparkle", 17)}自动去重</button>
     </div>`,
@@ -4365,7 +4778,7 @@ function openCardMoreMenu() {
       });
       host.querySelector('[data-action="import"]')?.addEventListener("click", () => {
         closeSheet();
-        setTimeout(importCardsTXT, 100);
+        setTimeout(importCardsFile, 100);
       });
       host.querySelector('[data-action="export"]')?.addEventListener("click", () => {
         closeSheet();
@@ -4448,95 +4861,167 @@ function parseBatchCards(text, type, defaultGroupId) {
   return count;
 }
 
-function importCardsTXT() {
-  pickFile(".txt,text/plain", (file) => {
+function cardsSnapshot(types = null) {
+  const selected = Array.isArray(types) && types.length ? types : Object.keys(CARD_TYPES);
+  const typeSet = new Set(selected.filter((type) => CARD_TYPES[type]));
+  const groupById = new Map(S.cards.groups.map((group) => [group.id, group]));
+  const cards = S.cards.cards
+    .filter((card) => typeSet.has(card.type))
+    .sort((a, b) => (a.order || 0) - (b.order || 0))
+    .map((card) => {
+      const group = card.groupId ? groupById.get(card.groupId) : null;
+      return {
+        type: card.type,
+        text: card.text || "",
+        note: card.note || "",
+        image: card.image || "",
+        blocked: !!card.blocked,
+        groupId: group ? group.id : "",
+        groupName: group ? group.name : "",
+      };
+    });
+  const usedGroupIds = new Set(cards.map((card) => card.groupId).filter(Boolean));
+  const groups = S.cards.groups
+    .filter((group) => usedGroupIds.has(group.id))
+    .map((group) => ({
+      id: group.id,
+      name: group.name,
+      scope: group.scope || "text",
+      blocked: !!group.blocked,
+      order: group.order || 0,
+    }));
+  return { groups, cards };
+}
+
+function exportCardsJSON(types = null) {
+  const snapshot = cardsSnapshot(types);
+  if (!snapshot.cards.length) {
+    toast("没有可导出的字卡");
+    return;
+  }
+  const payload = {
+    format: "mengjian-cards",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    groups: snapshot.groups,
+    cards: snapshot.cards,
+  };
+  const names = [...new Set(snapshot.cards.map((card) => CARD_TYPES[card.type]).filter(Boolean))];
+  const suffix = names.length === 1 ? names[0] : `${names.length}类`;
+  downloadFile(`字卡-${suffix}-${dateKey()}.json`, JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
+  toast("已导出");
+}
+
+function importCardSnapshot(data) {
+  const cards = Array.isArray(data?.cards) ? data.cards : (Array.isArray(data) ? data : null);
+  if (!cards) return -1;
+  const groupMap = new Map();
+  const groups = Array.isArray(data?.groups) ? data.groups : [];
+  for (const group of groups) {
+    if (!group || !group.name) continue;
+    const scope = group.scope || "text";
+    if (!GROUPED_CARD_TYPES.has(scope)) continue;
+    const target = ensureGroup(group.name, scope);
+    if (typeof group.blocked === "boolean") target.blocked = group.blocked;
+    if (Number.isFinite(Number(group.order))) target.order = Number(group.order);
+    if (group.id) groupMap.set(group.id, target.id);
+  }
+  let count = 0;
+  for (const raw of cards) {
+    if (!raw || typeof raw !== "object") continue;
+    const type = CARD_TYPES[raw.type] ? raw.type : "text";
+    const text = String(raw.text || "").trim();
+    const image = String(raw.image || "");
+    if (!text && !image) continue;
+    let groupId = "";
+    if (GROUPED_CARD_TYPES.has(type)) {
+      if (raw.groupId && groupMap.has(raw.groupId)) groupId = groupMap.get(raw.groupId);
+      else if (raw.groupName) groupId = ensureGroup(raw.groupName, type).id;
+    }
+    // 同一分组里已经存在的内容只更新备注/屏蔽状态，避免重复。
+    const existing = S.cards.cards.find((card) => {
+      if (card.type !== type) return false;
+      if ((card.groupId || "") !== (groupId || "")) return false;
+      if (type === "sticker") return image ? card.image === image : normalizeText(card.text) === normalizeText(text);
+      return normalizeText(card.text) === normalizeText(text);
+    });
+    if (existing) {
+      if (raw.note && !existing.note) existing.note = String(raw.note).trim();
+      if (typeof raw.blocked === "boolean") existing.blocked = raw.blocked;
+      continue;
+    }
+    if (addCardRecord({ text: text || `表情 ${Date.now()}-${count}`, type, groupId, note: raw.note || "", image })) count += 1;
+  }
+  return count;
+}
+
+function importCardsTXTText(text) {
+  let type = "text";
+  let groupName = "";
+  let count = 0;
+  const typeMap = {
+    "字卡": "text",
+    "表情": "emoji",
+    "emoji": "emoji",
+    "颜文字": "kaomoji",
+    "表情包": "sticker",
+    "拍一拍": "pat",
+    "天气": "weather",
+    "心情": "mood",
+    "对方状态": "status",
+    "状态": "status",
+  };
+  const groupIdFor = () => {
+    if (groupName) return ensureGroup(groupName, type).id;
+    return "";
+  };
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const section = line.match(/^#\s*(字卡|表情|emoji|颜文字|表情包|拍一拍|天气|心情|对方状态|状态)$/);
+    if (section) {
+      type = typeMap[section[1]] || "text";
+      groupName = "";
+      continue;
+    }
+    const groupMatch = line.match(/^【(.+)】$/) || line.match(/^\[(.+)\]$/);
+    if (groupMatch) {
+      groupName = groupMatch[1];
+      continue;
+    }
+    if (type === "sticker") continue;
+    if (addCardRecord({ text: line, type, groupId: groupIdFor() })) count += 1;
+  }
+  return count;
+}
+
+function importCardsFile() {
+  pickFile(".json,.txt,application/json,text/plain", (file) => {
     readFileText(file, (text) => {
-      let type = "text";
-      let groupName = "";
-      let count = 0;
-      const typeMap = {
-        "字卡": "text",
-        "表情": "emoji",
-        "emoji": "emoji",
-        "颜文字": "kaomoji",
-        "表情包": "sticker",
-        "拍一拍": "pat",
-        "天气": "weather",
-        "心情": "mood",
-        "对方状态": "status",
-        "状态": "status",
-      };
-      const groupIdFor = () => {
-        if (groupName) return ensureGroup(groupName, type).id;
-        return groupsForScope(type)[0]?.id;
-      };
-      for (const raw of text.split(/\r?\n/)) {
-        const line = raw.trim();
-        if (!line) continue;
-        const section = line.match(/^#\s*(字卡|表情|emoji|颜文字|表情包|拍一拍|天气|心情|对方状态|状态)$/);
-        if (section) {
-          type = typeMap[section[1]] || "text";
-          groupName = "";
-          continue;
+      const trimmed = String(text || "").trim();
+      let count = -1;
+      if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+        try {
+          count = importCardSnapshot(JSON.parse(trimmed));
+        } catch (error) {
+          count = -1;
         }
-        const groupMatch = line.match(/^【(.+)】$/) || line.match(/^\[(.+)\]$/);
-        if (groupMatch) {
-          groupName = groupMatch[1];
-          continue;
-        }
-        if (type === "sticker") continue;
-        if (addCardRecord({ text: line, type, groupId: groupIdFor() })) count += 1;
       }
+      // 兼容以前导出的 TXT 文件；新导出一律使用 JSON。
+      if (count < 0) count = importCardsTXTText(trimmed);
       saveState();
       refreshApp("cards");
-      toast(count ? `已导入 ${count} 张` : "没有新的字卡");
+      toast(count > 0 ? `已导入 ${count} 张` : "没有新的字卡");
     });
   });
 }
 
-function exportCardsTXT(types = null) {
-  const selected = Array.isArray(types) && types.length
-    ? types
-    : Object.keys(CARD_TYPES).filter((type) => type !== "sticker");
-  const lines = [];
-  for (const type of selected) {
-    if (!CARD_TYPES[type] || type === "sticker") continue;
-    const pool = S.cards.cards.filter((card) => card.type === type && normalizeText(card.text));
-    if (!pool.length) continue;
-    lines.push(`# ${CARD_TYPES[type]}`);
-    if (GROUPED_CARD_TYPES.has(type)) {
-      const groups = groupsForScope(type);
-      const groupIds = new Set(groups.map((group) => group.id));
-      const loose = pool.filter((card) => !card.groupId || !groupIds.has(card.groupId));
-      loose.forEach((card) => lines.push(card.text));
-      if (loose.length && groups.length) lines.push("");
-      for (const group of groups) {
-        const cards = pool.filter((card) => card.groupId === group.id);
-        if (!cards.length) continue;
-        lines.push(`【${group.name}】`);
-        cards.forEach((card) => lines.push(card.text));
-        lines.push("");
-      }
-    } else {
-      pool.forEach((card) => lines.push(card.text));
-    }
-    lines.push("");
-  }
-  if (!lines.length) {
-    toast("没有可导出的字卡");
-    return;
-  }
-  const names = selected.map((type) => CARD_TYPES[type]).filter(Boolean);
-  const suffix = names.length === 1 ? names[0] : `${names.length}类`;
-  downloadFile(`字卡-${suffix}-${dateKey()}.txt`, lines.join("\n"));
-  toast("已导出");
-}
-
 function openCardExportSheet() {
   const types = Object.keys(CARD_TYPES).filter((type) => type !== "sticker");
-  const selected = new Set([CARD_TYPES[ui.cardTab] ? ui.cardTab : "text"]);
+  const initialType = types.includes(ui.cardTab) ? ui.cardTab : (types[0] || "");
+  const selected = new Set(initialType ? [initialType] : []);
   showSheet({
-    title: "导出 TXT",
+    title: "导出 JSON",
     body: `
       <div class="field">
         <label class="field-label">选择要导出的内容</label>
@@ -4550,7 +5035,7 @@ function openCardExportSheet() {
           `).join("")}
         </div>
       </div>
-      <div class="setting-note">勾选多个会合并成一个文件，每种类型单独分段。</div>
+      <div class="setting-note">JSON 会同时保存每张字卡所属的分组，重新导入时不会串组。</div>
     `,
     actions: `<button class="btn ghost" data-sheet-close>取消</button><button class="btn primary" id="doExportCards">导出所选</button>`,
     onMount(host) {
@@ -4561,11 +5046,12 @@ function openCardExportSheet() {
         });
       });
       host.querySelector("#doExportCards").addEventListener("click", () => {
-        if (!selected.size) {
+        const chosen = types.filter((type) => selected.has(type));
+        if (!chosen.length) {
           toast("至少选一项");
           return;
         }
-        exportCardsTXT(types.filter((type) => selected.has(type)));
+        exportCardsJSON(chosen);
         closeSheet();
       });
     },
@@ -4586,7 +5072,8 @@ function dedupeCards() {
   const seen = new Set();
   const before = S.cards.cards.length;
   S.cards.cards = S.cards.cards.filter((card) => {
-    const key = card.type === "sticker" ? `sticker::${card.image}` : `${card.type}::${normalizeText(card.text)}`;
+    const groupKey = card.groupId || "";
+    const key = card.type === "sticker" ? `sticker::${groupKey}::${card.image}` : `${card.type}::${groupKey}::${normalizeText(card.text)}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -6893,7 +7380,7 @@ function bindSettingsApp() {
         toast("没有找到可用备份");
         return;
       }
-      saveState();
+      saveState({ force: true });
       applyAppearance();
       renderHome();
       if (currentApp()) renderApp();
@@ -7305,8 +7792,9 @@ function cleanCalendarEntries(entries) {
 
 function cardSignature(card) {
   const type = card?.type || "text";
-  if (type === "sticker") return `sticker::${card.image || normalizeText(card.text)}`;
-  return `${type}::${normalizeText(card?.text)}`;
+  const groupKey = card?.groupId || "";
+  if (type === "sticker") return `sticker::${groupKey}::${card.image || normalizeText(card.text)}`;
+  return `${type}::${groupKey}::${normalizeText(card?.text)}`;
 }
 
 function builtinCardSignatures() {
@@ -7345,6 +7833,7 @@ function collectUserData() {
       moduleOrder: S.home.moduleOrder,
       phrase: S.home.phrase,
     },
+    blackboard: { notes: S.blackboard.notes },
     cards: {
       groups: (S.cards.groups || []).filter((group) => !isBuiltinGroup(group)),
       cards: (S.cards.cards || []).filter((card) => !isBuiltinCard(card, builtinSignatures)),
@@ -7402,6 +7891,9 @@ function buildImportedState(source) {
       if (key in source.home) home[key] = source.home[key];
     }
     next.home = deepMerge(next.home, home);
+  }
+  if (isObject(source.blackboard) && Array.isArray(source.blackboard.notes)) {
+    next.blackboard.notes = source.blackboard.notes;
   }
   if (isObject(source.cards)) {
     if (Array.isArray(source.cards.groups)) {
@@ -7494,7 +7986,7 @@ function importAllData() {
           merged.savedAt = Date.now();
           S = merged;
           ensureState();
-          saveState();
+          saveState({ force: true });
           ui.draft = "";
           ui.quoteId = null;
           applyAppearance();
@@ -7519,12 +8011,18 @@ function resetAllData() {
       localStorage.removeItem(STORAGE_CORRUPT_KEY);
     } catch (error) {}
     await closeStateDB();
-    try {
-      if (window.indexedDB) indexedDB.deleteDatabase(IDB_NAME);
-    } catch (error) {}
+    stateDB = null;
+    stateDBPromise = null;
+    idbRestored = false;
+    idbLastQueued = null;
+    lastIdbStamp = 0;
+    await deleteStateDB();
+    // 重置后本次页面就是唯一数据源，避免稍后又被“空本地”判定为需要恢复。
+    bootHadLocalState = true;
     S = makeDefaultState();
     ensureState();
     saveState();
+    baseStamp = Number(S.savedAt) || 0;
     ui.appStack = [];
     ui.draft = "";
     ui.quoteId = null;
@@ -9312,6 +9810,7 @@ const MEMORY_ALBUMS = [
   { key: "moment", name: "朋友圈", icon: "moments" },
   { key: "letter", name: "信件", icon: "mail" },
   { key: "gift", name: "礼物柜", icon: "gift" },
+  { key: "blackboard", name: "黑板", icon: "edit" },
 ];
 
 function memoryOwnerName(by) {
@@ -9380,6 +9879,17 @@ function renderMemoriesApp() {
                     <div class="memory-sub">${escapeHTML(memoryOwnerName(item.author))} · ${formatRelative(item.createdAt)}</div>
                   </div>
                   <span class="memory-owner">${escapeHTML(owner)}收藏</span>
+                </div>
+              `;
+            }
+            if (item.kind === "blackboard") {
+              return `
+                <div class="memory-card blackboard" style="--note-color:${escapeAttr(item.color || "#f0dfae")}">
+                  <div class="memory-main">
+                    <div class="memory-text">${escapeHTML(item.content || "")}</div>
+                    <div class="memory-sub">黑板 · ${formatRelative(item.createdAt)}</div>
+                  </div>
+                  <span class="memory-owner">${escapeHTML(owner)}收录</span>
                 </div>
               `;
             }
@@ -10020,6 +10530,7 @@ async function init() {
   ui.booted = true;
   const restored = await restoreFromIndexedDb();
   if (restored) ensureState();
+  baseStamp = Number(S.savedAt) || 0;
   applyAppearance();
   renderHome();
   bindHomeEvents();
@@ -10038,6 +10549,9 @@ async function init() {
   // 每 6 秒静默检查一次，有变化就备份到 IndexedDB，不打扰用户。
   if (autoBackupTimer) clearInterval(autoBackupTimer);
   autoBackupTimer = setInterval(autoBackupTick, 6000);
+
+  window.addEventListener("resize", () => requestAnimationFrame(syncBlackboardHeight));
+  document.fonts?.ready?.then(() => syncBlackboardHeight()).catch(() => {});
 
   setInterval(updateHomeInfo, 30000);
   setInterval(() => {

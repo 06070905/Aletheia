@@ -1,8 +1,25 @@
 const NOTIFY_CACHE = "mengjian-notify-v1";
 const NOTIFY_KEY = new URL("./__mengjian_notify__", self.location.href).href;
 
-// 不在 install/activate 阶段强制接管页面。新版本会等待旧页面关闭后自然生效，
-// 避免更新 Service Worker 时当前页面被突然重新控制。
+// 新版本尽快接管，避免旧 Service Worker 或旧缓存继续提供过期页面。
+// 只清理本应用名下的旧缓存，不影响同一域名下的其他项目。
+self.addEventListener("install", (event) => {
+  event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil((async () => {
+    try {
+      const names = await caches.keys();
+      await Promise.all(
+        names
+          .filter((name) => /mengjian|dream-phone/i.test(name) && !name.startsWith(NOTIFY_CACHE))
+          .map((name) => caches.delete(name))
+      );
+    } catch (error) {}
+    try { await self.clients.claim(); } catch (error) {}
+  })());
+});
 
 async function readSchedule() {
   try {
