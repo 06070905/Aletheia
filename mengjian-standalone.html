@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#111111">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="mengjian-build" content="20261206-01">
+  <meta name="mengjian-build" content="20261208-02">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -71,7 +71,7 @@
   --shadow-soft: 0 10px 30px rgba(38, 32, 25, 0.08);
   --font-ui: "Songti SC", "STSong", "SimSun", "Noto Serif SC", serif;
   --font-bubble: var(--font-ui);
-  --font-note: "FZShuTi", "方正舒体", "STXingkai", "华文行楷", "Yuanti SC", "YouYuan", "幼圆", "STKaiti", "华文楷体", "KaiTi", "楷体", cursive;
+  --font-note: "YouYuan", "幼圆", "Yuanti SC", "Microsoft YaHei", "微软雅黑", sans-serif;
   --fs: 15px;
   --radius: 22px;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -4297,35 +4297,141 @@ svg {
   width: calc(var(--note-w) * 100%);
   height: calc(var(--note-h) * 100%);
   z-index: var(--note-z, 1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   padding: 0;
-  border: 1px solid rgba(58, 48, 32, 0.28);
+  border: 0;
   border-radius: 0;
-  background: var(--note-color, #f0dfae);
+  background: transparent;
   color: #3d382d;
-  box-shadow:
-    0 2px 0 rgba(8, 16, 12, 0.35),
-    3px 3px 0 rgba(8, 16, 12, 0.18);
+  box-shadow: none;
   transform: rotate(var(--note-rot, 0deg));
   cursor: pointer;
-  overflow: hidden;
-  transition: transform 0.16s var(--ease-out), box-shadow 0.16s;
+  overflow: visible;
+  filter: drop-shadow(2px 3px 0 rgba(8, 16, 12, 0.3));
+  transition: transform 0.16s var(--ease-out), filter 0.16s;
+  --note-outline: color-mix(in srgb, var(--note-color, #f0dfae) 30%, #6b5363);
+  --note-border: color-mix(in srgb, var(--note-color, #f0dfae) 36%, #b9a7dd);
+  --note-paper: color-mix(in srgb, var(--note-color, #f0dfae) 11%, #fffdf8);
+  --note-band: color-mix(in srgb, var(--note-color, #f0dfae) 76%, #f6c8d4);
 }
 
 .bb-note::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 10px;
-  height: 10px;
-  background: linear-gradient(135deg, transparent 50%, rgba(0, 0, 0, 0.12) 50%);
-  pointer-events: none;
+  content: none;
 }
 
 .bb-note:active {
   transform: rotate(var(--note-rot, 0deg)) scale(0.97);
-  box-shadow: 0 1px 0 rgba(8, 16, 12, 0.35), 1px 1px 0 rgba(8, 16, 12, 0.16);
+  filter: drop-shadow(1px 1px 0 rgba(8, 16, 12, 0.28));
 }
+
+.bb-note-pin {
+  position: absolute;
+  left: 50%;
+  top: -6%;
+  z-index: 3;
+  width: 11px;
+  height: 10px;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 1px 0 rgba(79, 42, 56, 0.4));
+  pointer-events: none;
+}
+
+.bb-note-card,
+.bb-note-inner,
+.bb-note-face {
+  display: block;
+  box-sizing: border-box;
+  clip-path: polygon(
+    0% 10%, 2% 10%, 2% 6%, 6% 6%, 6% 3%, 10% 3%, 10% 0%,
+    90% 0%, 90% 3%, 94% 3%, 94% 6%, 98% 6%, 98% 10%, 100% 10%,
+    100% 90%, 98% 90%, 98% 94%, 94% 94%, 94% 97%, 90% 97%, 90% 100%,
+    10% 100%, 10% 97%, 6% 97%, 6% 94%, 2% 94%, 2% 90%, 0% 90%
+  );
+}
+
+.bb-note-card {
+  position: relative;
+  width: auto;
+  height: 100%;
+  aspect-ratio: 0.82 / 1;
+  max-width: 82%;
+  padding: 3px;
+  background: var(--note-outline);
+}
+
+.bb-note-inner {
+  width: 100%;
+  height: 100%;
+  padding: 3px;
+  background: var(--note-border);
+}
+
+.bb-note-face {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--note-paper);
+}
+
+.bb-note-band {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 8%;
+  height: 16%;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  background: var(--note-band);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    inset 0 -2px 0 rgba(130, 86, 104, 0.08);
+}
+
+.bb-note-band i {
+  width: 9%;
+  aspect-ratio: 1 / 1;
+  background: #f2d98f;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 1px 0 rgba(150, 120, 60, 0.22);
+}
+
+.bb-note-rows {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 31%;
+  bottom: 8%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+}
+
+.bb-note-row {
+  display: flex;
+  align-items: center;
+  gap: 7%;
+  min-height: 0;
+}
+
+.bb-note-diamond {
+  flex: none;
+  width: 18%;
+  aspect-ratio: 1 / 1;
+  clip-path: polygon(
+    35% 0%, 65% 0%, 65% 15%, 85% 15%, 85% 35%, 100% 35%,
+    100% 65%, 85% 65%, 85% 85%, 65% 85%, 65% 100%, 35% 100%,
+    35% 85%, 15% 85%, 15% 65%, 0% 65%, 0% 35%, 15% 35%, 15% 15%, 35% 15%
+  );
+}
+
+.bb-note-diamond.pink { background: #eaa9bc; }
+.bb-note-diamond.yellow { background: #f0d98a; }
+.bb-note-diamond.blue { background: #a9c9ea; }
 
 .bb-note-actions {
   position: absolute;
@@ -4354,31 +4460,31 @@ svg {
   background: rgba(255, 255, 255, 0.92);
 }
 
-.bb-note-text {
-  position: absolute;
-  inset: 23px 7px 6px;
-  overflow: hidden;
-  font-family: var(--font-note);
-  font-size: 12.5px;
-  line-height: 1.34;
-  letter-spacing: 0.02em;
-  text-align: center;
-  word-break: break-word;
+.bb-note-bar {
+  flex: 1;
+  min-width: 0;
+  height: 3px;
+  min-height: 2px;
+  background: #a9c4ea;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -1px 0 rgba(110, 140, 180, 0.22);
+  pointer-events: none;
 }
 
 .bb-crayon {
   position: absolute;
-  right: 18px;
-  bottom: 12px;
+  right: -7px;
+  bottom: -11px;
   z-index: 4;
-  width: 62px;
-  height: 68px;
+  width: 46px;
+  height: 50px;
   display: grid;
   place-items: center;
   padding: 0;
   border: 0;
   background: transparent;
-  transform: rotate(52deg);
+  transform: rotate(48deg);
   transform-origin: 50% 50%;
   filter: drop-shadow(-2px 4px 2px rgba(0, 0, 0, 0.38));
   cursor: pointer;
@@ -4386,12 +4492,12 @@ svg {
 }
 
 .bb-crayon svg {
-  width: 32px;
-  height: 60px;
+  width: 24px;
+  height: 48px;
 }
 
 .bb-crayon:active {
-  transform: rotate(52deg) translateY(2px) scale(0.96);
+  transform: rotate(48deg) translateY(2px) scale(0.96);
 }
 
 .bb-editor textarea {
@@ -4625,24 +4731,93 @@ svg {
   letter-spacing: 0.04em;
 }
 
+.card-item.is-sticker {
+  padding: 7px;
+}
+
 .card-item.is-sticker .card-content {
-  align-items: flex-start;
+  align-items: stretch;
+  height: 100%;
 }
 
 .card-sticker {
   width: 100%;
+  height: 100%;
+  min-height: 96px;
   display: grid;
   place-items: center;
-  padding: 6px;
+  padding: 4px;
   border-radius: 12px;
   background: var(--surface-2);
+  overflow: hidden;
 }
 
 .card-sticker img {
+  width: 100%;
+  height: 100%;
   max-width: 100%;
   max-height: 132px;
   object-fit: contain;
   border-radius: 9px;
+}
+
+/* 表情包用方格缩略图，一行放多个，避免一张占一整行。 */
+.card-list.sticker-grid-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+}
+
+.card-list.sticker-grid-list .card-item {
+  padding: 6px;
+  aspect-ratio: 1 / 1;
+  min-width: 0;
+  position: relative;
+  border-radius: 14px;
+}
+
+.card-list.sticker-grid-list .card-item .card-content {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+
+.card-list.sticker-grid-list .card-sticker {
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.card-list.sticker-grid-list .card-sticker img {
+  max-height: none;
+  border-radius: 10px;
+}
+
+.card-list.sticker-grid-list .card-note,
+.card-list.sticker-grid-list .card-meta {
+  display: none;
+}
+
+.card-list.sticker-grid-list .card-more {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 24px;
+  height: 24px;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  backdrop-filter: blur(4px);
+}
+
+.card-list.sticker-grid-list .card-check {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  z-index: 2;
+  background: var(--surface);
+}
+
+.card-list.sticker-grid-list .card-item.selected .card-check {
+  background: var(--ink);
 }
 
 .sticker-import {
@@ -6199,6 +6374,11 @@ svg {
   gap: 8px;
 }
 
+.whisper-filter {
+  flex: none;
+  margin-bottom: 4px;
+}
+
 .whisper-item {
   display: flex;
   align-items: center;
@@ -6207,6 +6387,33 @@ svg {
   border-radius: 14px;
   border: 1px solid var(--line);
   background: var(--glass);
+}
+
+.whisper-item.selectable {
+  cursor: pointer;
+}
+
+.whisper-item.selected {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: var(--accent-soft);
+}
+
+.whisper-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.whisper-group-tag {
+  align-self: flex-start;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: 0.04em;
 }
 
 .whisper-text {
@@ -7068,7 +7275,8 @@ const STORAGE_CORRUPT_KEY = `${STORAGE_KEY}.corrupt`;
 const CHAT_STORAGE_KEY = `${STORAGE_KEY}.chat`;
 const IDB_NAME = "mengjian-dream-phone";
 const IDB_STORE = "state";
-const IDB_VERSION = 2;
+const IDB_MEDIA_STORE = "media";
+const IDB_VERSION = 3;
 const DEFAULT_CARD_ID_PREFIX = "c_default_";
 const DEFAULT_CARD_GROUPS = new Set(["g_daily", "g_miss", "g_night"]);
 const BUILTIN_GROUP_NAMES = new Set(["日常", "想念", "夜谈"]);
@@ -7134,6 +7342,7 @@ let autoBackupTimer = null;
 // 在退出或后台切回时用过期快照覆盖更新的数据。
 let baseStamp = 0;
 let bootHadLocalState = false;
+const mediaCache = new Map();
 
 /* ---------- Defaults ---------- */
 
@@ -7299,6 +7508,8 @@ function makeDefaultState() {
     settings: {
       replyDelayMin: 3,
       replyDelayMax: 9,
+      noteReplyDelayMin: 2,
+      noteReplyDelayMax: 18,
       replyCountMin: 1,
       replyCountMax: 3,
       quoteChance: 45,
@@ -7493,6 +7704,9 @@ function openStateDB() {
         } else {
           db.createObjectStore(IDB_STORE, { keyPath: "key" });
         }
+        if (!db.objectStoreNames.contains(IDB_MEDIA_STORE)) {
+          db.createObjectStore(IDB_MEDIA_STORE, { keyPath: "key" });
+        }
       };
       request.onsuccess = () => {
         const db = request.result;
@@ -7566,6 +7780,150 @@ async function idbGet(key) {
       resolve(null);
     }
   });
+}
+
+async function mediaPut(key, value) {
+  const db = await openStateDB();
+  if (!db || !key || typeof value !== "string") return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_MEDIA_STORE, "readwrite");
+      tx.objectStore(IDB_MEDIA_STORE).put({ key, value, at: Date.now() });
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch (error) {
+      resolve(false);
+    }
+  });
+}
+
+async function mediaGetAll() {
+  const db = await openStateDB();
+  if (!db) return [];
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_MEDIA_STORE, "readonly");
+      const request = tx.objectStore(IDB_MEDIA_STORE).getAll();
+      request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
+      request.onerror = () => resolve([]);
+    } catch (error) {
+      resolve([]);
+    }
+  });
+}
+
+function cardImageSrc(card) {
+  if (!card) return "";
+  if (typeof card.image === "string" && card.image) return card.image;
+  if (card.mediaKey) return mediaCache.get(card.mediaKey) || "";
+  return "";
+}
+
+function stickerMessageFields(card) {
+  if (!card) return { image: "", mediaKey: "" };
+  if (card.mediaKey) return { image: "", mediaKey: card.mediaKey };
+  return { image: cardImageSrc(card), mediaKey: "" };
+}
+
+function stickerImageValue(card) {
+  return cardImageSrc(card) || normalizeText(card?.text || "");
+}
+
+async function loadMediaCache() {
+  const records = await mediaGetAll();
+  mediaCache.clear();
+  for (const record of records) {
+    if (record && record.key && typeof record.value === "string") mediaCache.set(record.key, record.value);
+  }
+  return records.length;
+}
+
+async function stashStickerImage(card, dataUrl) {
+  if (!card || card.type !== "sticker" || typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) return false;
+  const key = card.mediaKey || `sticker:${card.id}`;
+  card.mediaKey = key;
+  card.image = "";
+  mediaCache.set(key, dataUrl);
+  const ok = await mediaPut(key, dataUrl);
+  if (!ok) {
+    card.image = dataUrl;
+    card.mediaKey = "";
+    mediaCache.delete(key);
+  }
+  return ok;
+}
+
+// 把旧版本留在主状态里的表情包图片迁到 IndexedDB。
+// 主状态只保留很小的 mediaKey，避免 localStorage 被图片撑爆后整批表情丢失。
+async function prepareStickerMedia() {
+  await loadMediaCache();
+  let changed = false;
+  for (const card of S.cards?.cards || []) {
+    if (card.type !== "sticker") continue;
+    const embedded = typeof card.image === "string" && card.image.startsWith("data:image/");
+    if (!embedded) continue;
+    const dataUrl = card.image;
+    const ok = await stashStickerImage(card, dataUrl);
+    if (ok) changed = true;
+  }
+  for (const message of S.chat?.messages || []) {
+    if (message.type !== "sticker") continue;
+    const embedded = typeof message.image === "string" && message.image.startsWith("data:image/");
+    if (!embedded) continue;
+    const key = message.mediaKey || `chat:${message.id}`;
+    message.mediaKey = key;
+    const dataUrl = message.image;
+    message.image = "";
+    mediaCache.set(key, dataUrl);
+    const ok = await mediaPut(key, dataUrl);
+    if (!ok) {
+      message.image = dataUrl;
+      message.mediaKey = "";
+      mediaCache.delete(key);
+    } else {
+      changed = true;
+    }
+  }
+  if (changed) saveState({ force: true });
+  return changed;
+}
+
+async function mediaDelete(key) {
+  const db = await openStateDB();
+  if (!db || !key) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_MEDIA_STORE, "readwrite");
+      tx.objectStore(IDB_MEDIA_STORE).delete(key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch (error) {
+      resolve(false);
+    }
+  });
+}
+
+// 删掉字卡/消息后，把不再被引用的表情图片一起清掉，避免备用存储越滚越大。
+async function cleanupMedia() {
+  const used = new Set();
+  for (const card of S.cards?.cards || []) {
+    if (card.mediaKey) used.add(card.mediaKey);
+  }
+  for (const message of S.chat?.messages || []) {
+    if (message.mediaKey) used.add(message.mediaKey);
+  }
+  const records = await mediaGetAll();
+  let removed = 0;
+  for (const record of records) {
+    if (!record?.key || used.has(record.key)) continue;
+    if (await mediaDelete(record.key)) {
+      mediaCache.delete(record.key);
+      removed += 1;
+    }
+  }
+  return removed;
 }
 
 async function closeStateDB() {
@@ -7853,17 +8211,23 @@ function ensureState() {
     blackboardSeen.add(note.id);
     if (!Number.isFinite(note.x)) note.x = 0.06 + (index % 3) * 0.22;
     if (!Number.isFinite(note.y)) note.y = 0.08 + Math.floor(index / 3) * 0.28;
-    if (!Number.isFinite(note.w)) note.w = 0.3;
-    if (!Number.isFinite(note.h)) note.h = 0.42;
+    if (!Number.isFinite(note.w)) note.w = 0.18;
+    if (!Number.isFinite(note.h)) note.h = 0.24;
     note.x = clamp(note.x, 0, 0.98);
     note.y = clamp(note.y, 0, 0.98);
-    note.w = clamp(note.w, 0.18, 0.46);
-    note.h = clamp(note.h, 0.26, 0.6);
+    note.w = clamp(note.w, 0.12, 0.46);
+    note.h = clamp(note.h, 0.16, 0.6);
     if (!Number.isFinite(note.rot)) note.rot = 0;
     if (typeof note.color !== "string" || !/^#[0-9a-f]{3,8}$/i.test(note.color)) note.color = "#f0dfae";
     if (typeof note.emoji !== "string") note.emoji = "";
-    note.favorite = !!note.favorite;
+    if (!Number.isFinite(note.emojiAt)) note.emojiAt = 0;
     if (!Number.isFinite(note.createdAt)) note.createdAt = Date.now();
+    if (note.emoji) {
+      note.replyAt = 0;
+    } else if (!Number.isFinite(note.replyAt) || note.replyAt <= 0) {
+      note.replyAt = note.createdAt + noteReplyDelayMs();
+    }
+    note.favorite = !!note.favorite;
   });
 
   if (!S.badges || typeof S.badges !== "object") S.badges = { chat: 0, mail: 0, moments: 0, memories: 0, shop: 0 };
@@ -7881,6 +8245,8 @@ function ensureState() {
     if (typeof card.groupId !== "string") card.groupId = "";
     if (!Number.isFinite(card.order)) card.order = index;
     if (typeof card.note !== "string") card.note = "";
+    if (typeof card.image !== "string") card.image = "";
+    if (typeof card.mediaKey !== "string") card.mediaKey = "";
   });
   S.cards.cards = S.cards.cards.filter((card) => card.type !== "itinerary");
   const retiredGroups = new Set(S.cards.groups.filter((group) => group.scope === "itinerary").map((group) => group.id));
@@ -8057,6 +8423,31 @@ function ensureState() {
     S.homeRoom.stats[key] = clamp(Number(S.homeRoom.stats[key]) || 0, 0, 100);
   }
   if (!Array.isArray(S.homeRoom.whispers)) S.homeRoom.whispers = defaults.homeRoom.whispers.slice();
+  if (!Array.isArray(S.homeRoom.whisperGroups)) S.homeRoom.whisperGroups = [];
+  S.homeRoom.whisperGroups.forEach((group, index) => {
+    if (!group || typeof group !== "object") return;
+    if (!group.id) group.id = uid("wg");
+    if (typeof group.name !== "string" || !group.name.trim()) group.name = "未命名分组";
+    if (!Number.isFinite(group.order)) group.order = index;
+  });
+  S.homeRoom.whisperGroups = S.homeRoom.whisperGroups.filter((group) => group && typeof group === "object");
+  const whisperGroupIds = new Set(S.homeRoom.whisperGroups.map((group) => group.id));
+  S.homeRoom.whispers.forEach((item, index) => {
+    if (!item || typeof item !== "object") return;
+    if (!item.id) item.id = uid("w");
+    if (typeof item.text !== "string") item.text = String(item.text || "");
+    if (typeof item.groupId !== "string" || !whisperGroupIds.has(item.groupId)) item.groupId = "";
+    if (!Number.isFinite(item.createdAt)) item.createdAt = Date.now() - index;
+  });
+  S.homeRoom.whispers = S.homeRoom.whispers.filter((item) => item && typeof item === "object" && normalizeText(item.text));
+  // 同一分组里的同一句密语只保留一条，自动去重。
+  const whisperSeen = new Set();
+  S.homeRoom.whispers = S.homeRoom.whispers.filter((item) => {
+    const key = `${item.groupId || ""}::${normalizeText(item.text)}`;
+    if (whisperSeen.has(key)) return false;
+    whisperSeen.add(key);
+    return true;
+  });
   if (!Array.isArray(S.homeRoom.deepChat)) S.homeRoom.deepChat = [];
   if (typeof S.homeRoom.lastDay !== "string") S.homeRoom.lastDay = "";
   if (!Number.isFinite(S.homeRoom.lastDriftAt)) S.homeRoom.lastDriftAt = 0;
@@ -8109,6 +8500,9 @@ const ui = {
   openTestId: null,
   homeRoomView: "room",
   homeRoomEditing: false,
+  whisperSelectMode: false,
+  selectedWhispers: new Set(),
+  whisperGroup: "all",
   deepDraft: "",
   roomEnteredAt: 0,
   roomNextEventAt: 0,
@@ -8261,7 +8655,11 @@ function minutesToTime(value) {
 
 function cardPool(type) {
   const blockedGroups = new Set(S.cards.groups.filter((group) => group.blocked).map((group) => group.id));
-  return S.cards.cards.filter((card) => card.type === type && !card.blocked && !blockedGroups.has(card.groupId) && normalizeText(card.text || card.image));
+  return S.cards.cards.filter((card) => {
+    if (card.type !== type || card.blocked || blockedGroups.has(card.groupId)) return false;
+    if (type === "sticker") return Boolean(cardImageSrc(card) || normalizeText(card.text));
+    return Boolean(normalizeText(card.text));
+  });
 }
 
 function textCards() {
@@ -8273,7 +8671,7 @@ function replyCards() {
 }
 
 function stickerCards() {
-  return cardPool("sticker").filter((card) => card.image);
+  return cardPool("sticker").filter((card) => cardImageSrc(card));
 }
 
 function atmosphereCard(type) {
@@ -8738,6 +9136,35 @@ function homeModuleHTML(key) {
 const BLACKBOARD_COLORS = ["#f2e2b3", "#ecc9cf", "#c9dfc5", "#cbd9ea", "#e6d4ec", "#f0d8c2"];
 const BLACKBOARD_EMOJIS = ["🌙", "🫧", "🌿", "✨", "🍂", "🌼", "☁️", "🐾", "🍬", "🕯️", "🩹", "⭐"];
 
+function noteBarColor(hex) {
+  const raw = String(hex || "").replace("#", "");
+  const full = raw.length === 3 ? raw.split("").map((char) => char + char).join("") : raw;
+  if (!/^[0-9a-f]{6}$/i.test(full)) return "#8f7a52";
+  const base = [0x3d, 0x38, 0x2d];
+  const channels = [0, 2, 4].map((offset, index) => {
+    const value = parseInt(full.slice(offset, offset + 2), 16);
+    return Math.round(value * 0.64 + base[index] * 0.36);
+  });
+  return `rgb(${channels.join(", ")})`;
+}
+
+function noteReplyDelayMs() {
+  const rawMin = Number(S.settings?.noteReplyDelayMin);
+  const rawMax = Number(S.settings?.noteReplyDelayMax);
+  const min = Number.isFinite(rawMin) ? Math.max(0, rawMin) : 2;
+  const max = Number.isFinite(rawMax) ? Math.max(min, rawMax) : Math.max(min, 18);
+  return Math.round(rand(min, max) * 60000);
+}
+
+function blackboardReplyEmoji() {
+  const pool = (S.cards?.cards || [])
+    .filter((card) => card.type === "emoji" && !card.blocked)
+    .map((card) => String(card.text || "").trim())
+    .filter(Boolean);
+  const unique = [...new Set(pool)];
+  return unique.length ? pick(unique) : pick(BLACKBOARD_EMOJIS);
+}
+
 function blackboardNotes() {
   return Array.isArray(S.blackboard?.notes) ? S.blackboard.notes : [];
 }
@@ -8754,11 +9181,30 @@ function blackboardNoteHTML(note, index) {
   ].join(";");
   return `
     <div class="bb-note" data-bb-note="${escapeAttr(note.id)}" style="${style}" role="button" tabindex="0" aria-label="查看便签">
-      <span class="bb-note-actions">
-        <button type="button" class="bb-note-btn ${note.favorite ? "on" : ""}" data-bb-fav="${escapeAttr(note.id)}" aria-label="${note.favorite ? "取消收藏" : "收藏"}">${icon("star", 11)}</button>
-        <button type="button" class="bb-note-btn" data-bb-del="${escapeAttr(note.id)}" aria-label="删除">${icon("trash", 11)}</button>
+      <svg class="bb-note-pin" viewBox="0 0 9 8" shape-rendering="crispEdges" aria-hidden="true">
+        <rect x="2" y="0" width="2" height="1" fill="#f4b8c6"/>
+        <rect x="5" y="0" width="2" height="1" fill="#d97d96"/>
+        <rect x="1" y="1" width="2" height="1" fill="#f7ccd6"/>
+        <rect x="3" y="1" width="3" height="1" fill="#e88fa6"/>
+        <rect x="6" y="1" width="2" height="1" fill="#d97d96"/>
+        <rect x="0" y="2" width="9" height="1" fill="#e88fa6"/>
+        <rect x="1" y="3" width="7" height="1" fill="#e88fa6"/>
+        <rect x="2" y="4" width="5" height="1" fill="#d97d96"/>
+        <rect x="3" y="5" width="3" height="1" fill="#d97d96"/>
+        <rect x="4" y="6" width="1" height="1" fill="#c46c85"/>
+      </svg>
+      <span class="bb-note-card" aria-hidden="true">
+        <span class="bb-note-inner">
+          <span class="bb-note-face">
+            <span class="bb-note-band"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            <span class="bb-note-rows">
+              <span class="bb-note-row"><i class="bb-note-diamond pink"></i><i class="bb-note-bar"></i></span>
+              <span class="bb-note-row"><i class="bb-note-diamond yellow"></i><i class="bb-note-bar"></i></span>
+              <span class="bb-note-row"><i class="bb-note-diamond blue"></i><i class="bb-note-bar"></i></span>
+            </span>
+          </span>
+        </span>
       </span>
-      <span class="bb-note-text">${escapeHTML(note.text)}</span>
     </div>
   `;
 }
@@ -8822,15 +9268,15 @@ function blackboardOverlapArea(a, b, gap = 0) {
 }
 
 function blackboardPlacement(notes) {
-  const w = rand(0.21, 0.28);
-  const h = rand(0.3, 0.4);
+  const w = rand(0.15, 0.21);
+  const h = rand(0.2, 0.27);
   let best = null;
   let bestScore = Infinity;
   for (let attempt = 0; attempt < 220; attempt += 1) {
     const x = rand(0.03, 0.95 - w);
     const y = rand(0.07, 0.9 - h);
     // 右下角留给斜放的蜡笔，便签不要压在上面。
-    if (x + w > 0.72 && y + h > 0.5) continue;
+    if (x + w > 0.84 && y + h > 0.72) continue;
     const candidate = { x, y, w, h };
     let score = 0;
     for (const note of notes) {
@@ -8860,7 +9306,9 @@ function addBlackboardNote(text) {
     h: place.h,
     rot: rand(-4.2, 4.2),
     favorite: false,
-    emoji: Math.random() < 0.58 ? pick(BLACKBOARD_EMOJIS) : "",
+    emoji: "",
+    emojiAt: 0,
+    replyAt: Date.now() + noteReplyDelayMs(),
     createdAt: Date.now(),
   });
   saveState();
@@ -8953,6 +9401,31 @@ function openBlackboardNote(id) {
       });
     },
   });
+}
+
+function processBlackboardReplies() {
+  const notes = blackboardNotes();
+  if (!notes.length) return;
+  const now = Date.now();
+  let changed = false;
+  for (const note of notes) {
+    if (note.emoji) continue;
+    const due = Number(note.replyAt);
+    if (!Number.isFinite(due) || due <= 0) {
+      note.replyAt = now + noteReplyDelayMs();
+      changed = true;
+      continue;
+    }
+    if (due <= now) {
+      note.emoji = blackboardReplyEmoji();
+      note.emojiAt = now;
+      note.replyAt = 0;
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  saveState();
+  refreshBlackboard();
 }
 
 function homePagesHTML() {
@@ -10009,7 +10482,7 @@ function messageHTML(message) {
   } else if (message.type === "sticker") {
     content = `
       <button class="sticker-bubble" data-msgid="${message.id}" aria-label="表情">
-        <img src="${escapeAttr(message.image || message.text)}" alt="">
+        <img src="${escapeAttr(cardImageSrc(message))}" alt="">
       </button>
     `;
   } else if (message.type === "note") {
@@ -10392,13 +10865,13 @@ function buildCardReply(pending = {}) {
 
   if (stickers.length && Math.random() * 100 < 22) {
     const sticker = pick(stickers);
-    const stickerMessage = { type: "sticker", image: sticker.image, text: "", quote: null };
+    const stickerMessage = { type: "sticker", ...stickerMessageFields(sticker), text: "", quote: null };
     if (!messages.length) messages.push(stickerMessage);
     else if (S.settings.multiSentence) messages.push(stickerMessage);
     else messages[randInt(0, messages.length - 1)] = stickerMessage;
   }
   if (!messages.length) {
-    if (stickers.length) messages.push({ type: "sticker", image: pick(stickers).image, text: "", quote: null });
+    if (stickers.length) messages.push({ type: "sticker", ...stickerMessageFields(pick(stickers)), text: "", quote: null });
     else messages.push({ type: "text", text: "我在。", quote });
   }
   return messages;
@@ -10824,7 +11297,7 @@ function openEmojiPicker() {
     title: "表情包",
     body: `
       <div class="emoji-grid sticker-grid">${stickers.map((card) => `
-        <button class="emoji-cell sticker-cell" data-sticker="${card.id}"><img src="${escapeAttr(card.image)}" alt=""></button>
+        <button class="emoji-cell sticker-cell" data-sticker="${card.id}"><img src="${escapeAttr(cardImageSrc(card))}" alt=""></button>
       `).join("")}</div>
     `,
     onMount(host) {
@@ -10840,12 +11313,13 @@ function openEmojiPicker() {
 }
 
 function sendUserSticker(card) {
-  if (!card?.image) return;
+  if (!card || (!card.image && !card.mediaKey)) return;
   S.chat.messages.push({
     id: uid("m"),
     sender: "me",
     type: "sticker",
-    image: card.image,
+    image: card.mediaKey ? "" : cardImageSrc(card),
+    mediaKey: card.mediaKey || "",
     text: "",
     timestamp: Date.now(),
     read: false,
@@ -11083,22 +11557,27 @@ function addCardRecord({ text, type = "text", groupId, note = "", image = "" }) 
   const duplicate = S.cards.cards.some((card) => {
     if (card.type !== type) return false;
     if ((card.groupId || "") !== groupKey) return false;
-    if (type === "sticker") return image ? card.image === image : normalizeText(card.text) === normalizeText(clean);
+    if (type === "sticker") return cardImageSrc(card) === image || (!image && normalizeText(card.text) === normalizeText(clean));
     return normalizeText(card.text) === normalizeText(clean);
   });
   if (duplicate) return false;
-  S.cards.cards.push({
+  const card = {
     id: uid("c"),
     groupId: group ? group.id : "",
     type,
     text: clean,
     note: String(note || "").trim(),
     image,
+    mediaKey: "",
     blocked: false,
     order: S.cards.cards.length,
     createdAt: Date.now(),
-  });
-  return true;
+  };
+  if (type === "sticker" && image && image.startsWith("data:image/")) {
+    card.mediaKey = `sticker:${card.id}`;
+  }
+  S.cards.cards.push(card);
+  return card;
 }
 
 function cardItemsHTML() {
@@ -11145,7 +11624,7 @@ function cardItemsHTML() {
         ${ui.cardSelectMode ? `<span class="card-check ${selected ? "on" : ""}">${icon("check", 12)}</span>` : ""}
         <div class="card-content">
           ${isSticker
-            ? `<div class="card-sticker"><img src="${escapeAttr(card.image)}" alt=""></div>`
+            ? `<div class="card-sticker"><img src="${escapeAttr(cardImageSrc(card))}" alt=""></div>`
             : `<div class="card-text ${card.type === "kaomoji" ? "kao" : ""} ${["emoji", "weather", "mood"].includes(card.type) ? "emoji" : ""}">${escapeHTML(card.text)}</div>`}
           ${card.note ? `<div class="card-note">${escapeHTML(card.note)}</div>` : ""}
           <div class="card-meta">
@@ -11221,7 +11700,7 @@ function renderCardApp() {
         <div class="chip-scroll card-groups">${groupChips}</div>
 
         <div class="card-scroll" id="cardScroll">
-          <div class="card-list" id="cardListWrap">${cardItemsHTML()}</div>
+          <div class="card-list ${ui.cardTab === "sticker" ? "sticker-grid-list" : ""}" id="cardListWrap">${cardItemsHTML()}</div>
         </div>
 
         ${ui.cardSelectMode ? `
@@ -11356,6 +11835,7 @@ function bindCardApp() {
           ui.selectedCards.clear();
           saveState();
           refreshApp("cards");
+          cleanupMedia().catch(() => {});
         }, true);
       }
     });
@@ -11483,16 +11963,20 @@ function openStickerImportSheet() {
           });
         });
       });
-      host.querySelector("#saveStickers").addEventListener("click", () => {
+      host.querySelector("#saveStickers").addEventListener("click", async () => {
         if (!pending.length) {
           toast("还没有选择图片");
           return;
         }
         const groupId = host.querySelector("#stickerGroup").value;
         let count = 0;
-        pending.forEach((image, index) => {
-          if (addCardRecord({ text: `表情 ${Date.now()}-${index}`, type: "sticker", groupId, image })) count += 1;
-        });
+        for (let index = 0; index < pending.length; index += 1) {
+          const image = pending[index];
+          const card = addCardRecord({ text: `表情 ${Date.now()}-${index}`, type: "sticker", groupId, image });
+          if (!card) continue;
+          await stashStickerImage(card, image);
+          count += 1;
+        }
         saveState();
         closeSheet();
         ui.cardSection = "reply";
@@ -11507,7 +11991,7 @@ function openStickerImportSheet() {
 function openCardActions(card) {
   showSheet({
     title: "字卡",
-    body: `${card.type === "sticker" && card.image ? `<div class="card-sticker" style="margin-bottom:12px"><img src="${escapeAttr(card.image)}" alt=""></div>` : `<div class="soft-panel" style="font-size:13px;line-height:1.7;white-space:pre-wrap">${escapeHTML(card.text)}</div>`}
+    body: `${card.type === "sticker" && cardImageSrc(card) ? `<div class="card-sticker" style="margin-bottom:12px"><img src="${escapeAttr(cardImageSrc(card))}" alt=""></div>` : `<div class="soft-panel" style="font-size:13px;line-height:1.7;white-space:pre-wrap">${escapeHTML(card.text)}</div>`}
       <div class="action-list">
         <button class="action-item" data-action="edit">${icon("edit", 17)}编辑</button>
         <button class="action-item" data-action="move">${icon("folder", 17)}移动到分组</button>
@@ -11571,6 +12055,7 @@ function openCardActions(card) {
             S.cards.cards = S.cards.cards.filter((item) => item.id !== card.id);
             saveState();
             refreshApp("cards");
+            cleanupMedia().catch(() => {});
           }, true);
         }, 100);
       });
@@ -11579,12 +12064,12 @@ function openCardActions(card) {
 }
 
 function openEditCardSheet(card) {
-  const isSticker = card.type === "sticker" && card.image;
+  const isSticker = card.type === "sticker" && cardImageSrc(card);
   const groups = groupsForScope(card.type);
   showSheet({
     title: "编辑字卡",
     body: `
-      ${isSticker ? `<div class="card-sticker" style="margin-bottom:12px"><img src="${escapeAttr(card.image)}" alt=""></div>` : `
+      ${isSticker ? `<div class="card-sticker" style="margin-bottom:12px"><img src="${escapeAttr(cardImageSrc(card))}" alt=""></div>` : `
         <div class="field">
           <label class="field-label">内容</label>
           <textarea class="textarea" id="editCardText">${escapeHTML(card.text)}</textarea>
@@ -11610,7 +12095,7 @@ function openEditCardSheet(card) {
           toast("还没有内容");
           return;
         }
-        const duplicate = S.cards.cards.some((item) => item.id !== card.id && item.type === card.type && (isSticker ? item.image === card.image : normalizeText(item.text) === normalizeText(value)));
+        const duplicate = S.cards.cards.some((item) => item.id !== card.id && item.type === card.type && (isSticker ? stickerImageValue(item) === stickerImageValue(card) : normalizeText(item.text) === normalizeText(value)));
         if (duplicate) {
           toast("已经有这张字卡了");
           return;
@@ -11795,7 +12280,7 @@ function cardsSnapshot(types = null) {
         type: card.type,
         text: card.text || "",
         note: card.note || "",
-        image: card.image || "",
+        image: cardImageSrc(card),
         blocked: !!card.blocked,
         groupId: group ? group.id : "",
         groupName: group ? group.name : "",
@@ -11863,7 +12348,7 @@ function importCardSnapshot(data) {
     const existing = S.cards.cards.find((card) => {
       if (card.type !== type) return false;
       if ((card.groupId || "") !== (groupId || "")) return false;
-      if (type === "sticker") return image ? card.image === image : normalizeText(card.text) === normalizeText(text);
+      if (type === "sticker") return image ? stickerImageValue(card) === image : normalizeText(card.text) === normalizeText(text);
       return normalizeText(card.text) === normalizeText(text);
     });
     if (existing) {
@@ -11916,9 +12401,9 @@ function importCardsTXTText(text) {
   return count;
 }
 
-function importCardsFile() {
+function importCardsFile(after) {
   pickFile(".json,.txt,application/json,text/plain", (file) => {
-    readFileText(file, (text) => {
+    readFileText(file, async (text) => {
       const trimmed = String(text || "").trim();
       let count = -1;
       if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
@@ -11930,15 +12415,19 @@ function importCardsFile() {
       }
       // 兼容以前导出的 TXT 文件；新导出一律使用 JSON。
       if (count < 0) count = importCardsTXTText(trimmed);
+      // 导入进来的表情包先放进 IndexedDB，主状态只留引用。
+      await prepareStickerMedia();
       saveState();
       refreshApp("cards");
+      if (currentApp() === "homeRoom") renderApp();
       toast(count > 0 ? `已导入 ${count} 张` : "没有新的字卡");
+      if (typeof after === "function") after(count);
     });
   });
 }
 
 function openCardExportSheet() {
-  const types = Object.keys(CARD_TYPES).filter((type) => type !== "sticker");
+  const types = Object.keys(CARD_TYPES);
   const initialType = types.includes(ui.cardTab) ? ui.cardTab : (types[0] || "");
   const selected = new Set(initialType ? [initialType] : []);
   showSheet({
@@ -11979,8 +12468,36 @@ function openCardExportSheet() {
   });
 }
 
+function userWhispers() {
+  return (S.homeRoom.whispers || []).filter((item) => !String(item.id || "").startsWith(DEFAULT_WHISPER_PREFIX));
+}
+
+function exportWhispersJSON() {
+  const whispers = userWhispers();
+  if (!whispers.length) {
+    toast("还没有密语");
+    return;
+  }
+  const usedGroupIds = new Set(whispers.map((item) => item.groupId).filter(Boolean));
+  const groups = whisperGroupsSorted().filter((group) => usedGroupIds.has(group.id));
+  const payload = {
+    format: "mengjian-whispers",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    groups: groups.map((group) => ({ id: group.id, name: group.name, order: group.order || 0 })),
+    whispers: whispers.map((item) => ({
+      id: item.id,
+      text: item.text,
+      groupId: item.groupId || "",
+      createdAt: item.createdAt || Date.now(),
+    })),
+  };
+  downloadFile(`密语-${dateKey()}.json`, JSON.stringify(payload, null, 2));
+  toast("已导出密语");
+}
+
 function exportWhispersTXT() {
-  const whispers = S.homeRoom.whispers || [];
+  const whispers = userWhispers();
   if (!whispers.length) {
     toast("还没有密语");
     return;
@@ -11989,12 +12506,306 @@ function exportWhispersTXT() {
   toast("已导出密语");
 }
 
+function dedupeWhispers(silent = false) {
+  const before = S.homeRoom.whispers.length;
+  const seen = new Set();
+  S.homeRoom.whispers = S.homeRoom.whispers.filter((item) => {
+    const key = `${item.groupId || ""}::${normalizeText(item.text)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const removed = before - S.homeRoom.whispers.length;
+  ui.selectedWhispers.clear();
+  saveState();
+  renderApp();
+  if (!silent) toast(removed ? `去掉了 ${removed} 条重复密语` : "没有重复密语");
+  return removed;
+}
+
+function importWhispersData(raw) {
+  let source = raw;
+  if (typeof raw === "string") {
+    try {
+      source = JSON.parse(raw);
+    } catch (error) {
+      return -1;
+    }
+  }
+  const groups = Array.isArray(source?.groups) ? source.groups : [];
+  const whispers = Array.isArray(source?.whispers) ? source.whispers : (Array.isArray(source) ? source : null);
+  if (!whispers) return -1;
+  const groupNameById = new Map();
+  for (const group of groups) {
+    if (!group || !group.name) continue;
+    const target = ensureWhisperGroup(group.name);
+    if (target && group.id) groupNameById.set(group.id, target.id);
+  }
+  const seen = new Set(S.homeRoom.whispers.map((item) => `${item.groupId || ""}::${normalizeText(item.text)}`));
+  let count = 0;
+  for (const rawWhisper of whispers) {
+    const item = typeof rawWhisper === "string" ? { text: rawWhisper } : rawWhisper;
+    const text = String(item?.text || "").trim();
+    if (!text) continue;
+    let groupId = "";
+    if (item.groupId && groupNameById.has(item.groupId)) groupId = groupNameById.get(item.groupId);
+    else if (typeof item.groupId === "string" && S.homeRoom.whisperGroups.some((group) => group.id === item.groupId)) groupId = item.groupId;
+    else if (item.groupName) {
+      const group = ensureWhisperGroup(item.groupName);
+      if (group) groupId = group.id;
+    }
+    const key = `${groupId}::${normalizeText(text)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    S.homeRoom.whispers.push({
+      id: item.id && !String(item.id).startsWith(DEFAULT_WHISPER_PREFIX) ? item.id : uid("w"),
+      text,
+      groupId,
+      createdAt: Number(item.createdAt) || Date.now(),
+    });
+    count += 1;
+  }
+  if (count) {
+    saveState();
+    renderApp();
+  }
+  return count;
+}
+
+function importWhispersJSON() {
+  pickFile(".json,application/json", (file) => {
+    readFileText(file, (text) => {
+      const count = importWhispersData(text);
+      toast(count > 0 ? `已导入 ${count} 条密语` : count === 0 ? "没有新的密语" : "文件无法读取");
+    });
+  });
+}
+
+function openWhisperBatchAddSheet() {
+  const groups = whisperGroupsSorted();
+  showSheet({
+    title: "批量添加密语",
+    body: `
+      <p class="hint-text">一行一条。可以在行首写【分组名】来指定分组，例如：<br>【日常】今天也要好好吃饭。</p>
+      <div class="field">
+        <label class="field-label">默认分组</label>
+        <select class="select" id="whisperBatchGroup">
+          <option value="">无分组</option>
+          ${groups.map((group) => `<option value="${group.id}">${escapeHTML(group.name)}</option>`).join("")}
+        </select>
+      </div>
+      <div class="field">
+        <label class="field-label">密语内容</label>
+        <textarea class="textarea" id="whisperBatchText" rows="8" placeholder="一行写一条密语"></textarea>
+      </div>
+    `,
+    actions: `<button class="btn ghost" data-sheet-close>取消</button><button class="btn primary" id="saveWhisperBatch">添加</button>`,
+    onMount(host) {
+      host.querySelector("#saveWhisperBatch")?.addEventListener("click", () => {
+        const raw = host.querySelector("#whisperBatchText").value;
+        const defaultGroupId = host.querySelector("#whisperBatchGroup").value;
+        const lines = String(raw || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+        if (!lines.length) {
+          toast("还没有写");
+          return;
+        }
+        const seen = new Set(S.homeRoom.whispers.map((item) => `${item.groupId || ""}::${normalizeText(item.text)}`));
+        let count = 0;
+        for (const line of lines) {
+          let text = line;
+          let groupId = defaultGroupId;
+          const match = line.match(/^【([^】]+)】\s*(.+)$/);
+          if (match) {
+            const group = ensureWhisperGroup(match[1]);
+            text = match[2].trim();
+            if (group) groupId = group.id;
+          }
+          if (!text) continue;
+          const key = `${groupId || ""}::${normalizeText(text)}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          S.homeRoom.whispers.push({ id: uid("w"), text, groupId, createdAt: Date.now() });
+          count += 1;
+        }
+        saveState();
+        closeSheet();
+        renderApp();
+        toast(count ? `已添加 ${count} 条密语` : "没有新的密语");
+      });
+    },
+  });
+}
+
+function openWhisperMoveSheet() {
+  const groups = whisperGroupsSorted();
+  showSheet({
+    title: "移动到分组",
+    body: `
+      <div class="action-list">
+        <button class="action-item" data-whisper-move-group="">${icon("folder", 17)}无分组</button>
+        ${groups.map((group) => `<button class="action-item" data-whisper-move-group="${group.id}">${icon("folder", 17)}${escapeHTML(group.name)}</button>`).join("")}
+      </div>
+    `,
+    onMount(host) {
+      host.querySelectorAll("[data-whisper-move-group]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const groupId = button.dataset.whisperMoveGroup || "";
+          S.homeRoom.whispers.forEach((item) => {
+            if (ui.selectedWhispers.has(item.id)) item.groupId = groupId;
+          });
+          ui.selectedWhispers.clear();
+          ui.whisperSelectMode = false;
+          closeSheet();
+          dedupeWhispers(true);
+          toast("已移动");
+        });
+      });
+    },
+  });
+}
+
+function openWhisperGroupManager() {
+  const groups = whisperGroupsSorted();
+  showSheet({
+    title: "密语分组",
+    body: `
+      <div class="soft-panel" style="padding:4px 12px">
+        ${groups.length ? groups.map((group) => `
+          <div class="group-row">
+            <div class="group-row-main">
+              <div class="group-row-name">${escapeHTML(group.name)}</div>
+              <div class="group-row-count">${S.homeRoom.whispers.filter((item) => item.groupId === group.id).length}</div>
+            </div>
+            <div class="group-row-actions">
+              <button data-whisper-group-rename="${group.id}" aria-label="重命名">${icon("edit", 15)}</button>
+              <button data-whisper-group-delete="${group.id}" aria-label="删除">${icon("trash", 15)}</button>
+            </div>
+          </div>
+        `).join("") : `<div class="empty" style="min-height:90px"><p>还没有分组</p></div>`}
+      </div>
+    `,
+    actions: `<button class="btn ghost" data-sheet-close>关闭</button><button class="btn primary" id="whisperGroupAdd">${icon("plus", 15)}新建分组</button>`,
+    onMount(host) {
+      host.querySelector("#whisperGroupAdd")?.addEventListener("click", () => {
+        closeSheet();
+        setTimeout(() => openWhisperGroupNameSheet(), 120);
+      });
+      host.querySelectorAll("[data-whisper-group-rename]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const group = S.homeRoom.whisperGroups.find((item) => item.id === button.dataset.whisperGroupRename);
+          if (!group) return;
+          closeSheet();
+          setTimeout(() => openWhisperGroupNameSheet(group), 120);
+        });
+      });
+      host.querySelectorAll("[data-whisper-group-delete]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const group = S.homeRoom.whisperGroups.find((item) => item.id === button.dataset.whisperGroupDelete);
+          if (!group) return;
+          closeSheet();
+          setTimeout(() => {
+            showConfirm("删除分组", `分组里的密语会移到未分组，不会被删除。`, "删除", () => {
+              S.homeRoom.whispers.forEach((item) => {
+                if (item.groupId === group.id) item.groupId = "";
+              });
+              S.homeRoom.whisperGroups = S.homeRoom.whisperGroups.filter((item) => item.id !== group.id);
+              if (ui.whisperGroup === group.id) ui.whisperGroup = "all";
+              saveState();
+              renderApp();
+              toast("已删除分组");
+            });
+          }, 100);
+        });
+      });
+    },
+  });
+}
+
+function openWhisperGroupNameSheet(group = null) {
+  showSheet({
+    title: group ? "重命名分组" : "新建分组",
+    body: `
+      <div class="field">
+        <label class="field-label">分组名称</label>
+        <input class="input" id="whisperGroupName" type="text" maxlength="16" value="${group ? escapeAttr(group.name) : ""}" placeholder="比如：日常、想念">
+      </div>
+    `,
+    actions: `<button class="btn ghost" data-sheet-close>取消</button><button class="btn primary" id="saveWhisperGroup">保存</button>`,
+    onMount(host) {
+      host.querySelector("#saveWhisperGroup")?.addEventListener("click", () => {
+        const name = host.querySelector("#whisperGroupName").value.trim();
+        if (!name) {
+          toast("还没有写名字");
+          return;
+        }
+        const existing = S.homeRoom.whisperGroups.find((item) => item.name === name && item.id !== group?.id);
+        if (existing) {
+          if (!group) {
+            toast("已经有这个分组了");
+            return;
+          }
+          // 改名撞上已有分组时合并过去，避免出现两个同名分组。
+          S.homeRoom.whispers.forEach((item) => {
+            if (item.groupId === group.id) item.groupId = existing.id;
+          });
+          S.homeRoom.whisperGroups = S.homeRoom.whisperGroups.filter((item) => item.id !== group.id);
+          if (ui.whisperGroup === group.id) ui.whisperGroup = existing.id;
+        } else if (group) {
+          group.name = name;
+        } else {
+          ensureWhisperGroup(name);
+        }
+        saveState();
+        closeSheet();
+        renderApp();
+        dedupeWhispers(true);
+        toast("已保存");
+      });
+    },
+  });
+}
+
+function openWhisperManagerSheet() {
+  showSheet({
+    title: "密语管理",
+    body: `
+      <div class="action-list">
+        <button class="action-item" data-whisper-manage="select">${icon("check", 17)}批量管理</button>
+        <button class="action-item" data-whisper-manage="batch">${icon("plus", 17)}批量添加</button>
+        <button class="action-item" data-whisper-manage="groups">${icon("folder", 17)}分组管理</button>
+        <button class="action-item" data-whisper-manage="import">${icon("upload", 17)}导入 JSON</button>
+        <button class="action-item" data-whisper-manage="export">${icon("download", 17)}导出 JSON</button>
+        <button class="action-item" data-whisper-manage="dedupe">${icon("cards", 17)}合并重复</button>
+      </div>
+    `,
+    onMount(host) {
+      host.querySelectorAll("[data-whisper-manage]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const action = button.dataset.whisperManage;
+          closeSheet();
+          setTimeout(() => {
+            if (action === "select") {
+              ui.whisperSelectMode = true;
+              ui.selectedWhispers.clear();
+              renderApp();
+            } else if (action === "batch") openWhisperBatchAddSheet();
+            else if (action === "groups") openWhisperGroupManager();
+            else if (action === "import") importWhispersJSON();
+            else if (action === "export") exportWhispersJSON();
+            else if (action === "dedupe") dedupeWhispers();
+          }, 100);
+        });
+      });
+    },
+  });
+}
+
 function dedupeCards() {
   const seen = new Set();
   const before = S.cards.cards.length;
   S.cards.cards = S.cards.cards.filter((card) => {
     const groupKey = card.groupId || "";
-    const key = card.type === "sticker" ? `sticker::${groupKey}::${card.image}` : `${card.type}::${groupKey}::${normalizeText(card.text)}`;
+    const key = card.type === "sticker" ? `sticker::${groupKey}::${stickerImageValue(card)}` : `${card.type}::${groupKey}::${normalizeText(card.text)}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -12002,6 +12813,7 @@ function dedupeCards() {
   const removed = before - S.cards.cards.length;
   saveState();
   refreshApp("cards");
+  cleanupMedia().catch(() => {});
   toast(removed ? `去掉了 ${removed} 张重复字卡` : "没有重复字卡");
 }
 
@@ -13900,6 +14712,14 @@ function renderSettingsApp() {
               </div>
             </div>
             <div class="range-block">
+              <div class="range-block-head"><span class="row-label">便签回应（分钟）</span></div>
+              <div class="range-pair">
+                <input class="input" data-setting-number="noteReplyDelayMin" type="number" min="0" max="1440" value="${settings.noteReplyDelayMin}">
+                <span>至</span>
+                <input class="input" data-setting-number="noteReplyDelayMax" type="number" min="0" max="1440" value="${settings.noteReplyDelayMax}">
+              </div>
+            </div>
+            <div class="range-block">
               <div class="range-block-head"><span class="row-label">回复条数</span></div>
               <div class="range-pair">
                 <input class="input" data-setting-number="replyCountMin" type="number" min="1" max="8" value="${settings.replyCountMin}">
@@ -14114,6 +14934,7 @@ function bindSettingsApp() {
       let value = Number(input.value);
       if (!Number.isFinite(value)) return;
       if (["replyDelayMin", "replyDelayMax"].includes(key)) value = clamp(value, 0, 120);
+      else if (["noteReplyDelayMin", "noteReplyDelayMax"].includes(key)) value = clamp(Math.round(value), 0, 1440);
       else if (["replyCountMin", "replyCountMax"].includes(key)) value = clamp(Math.round(value), 1, 8);
       else if (["proactiveMin", "proactiveMax"].includes(key)) value = clamp(Math.round(value), 1, 9999);
       else if (["transferMin", "transferMax"].includes(key)) value = clamp(value, 0.01, 99999);
@@ -14121,6 +14942,10 @@ function bindSettingsApp() {
       if (S.settings.replyDelayMin > S.settings.replyDelayMax) {
         if (key === "replyDelayMin") S.settings.replyDelayMax = value;
         else S.settings.replyDelayMin = value;
+      }
+      if (S.settings.noteReplyDelayMin > S.settings.noteReplyDelayMax) {
+        if (key === "noteReplyDelayMin") S.settings.noteReplyDelayMax = value;
+        else S.settings.noteReplyDelayMin = value;
       }
       if (S.settings.replyCountMin > S.settings.replyCountMax) {
         if (key === "replyCountMin") S.settings.replyCountMax = value;
@@ -14133,6 +14958,11 @@ function bindSettingsApp() {
       if (S.settings.transferMin > S.settings.transferMax) {
         if (key === "transferMin") S.settings.transferMax = value;
         else S.settings.transferMin = value;
+      }
+      if (["noteReplyDelayMin", "noteReplyDelayMax"].includes(key)) {
+        for (const note of blackboardNotes()) {
+          if (!note.emoji) note.replyAt = Date.now() + noteReplyDelayMs();
+        }
       }
       saveState();
       scheduleProactiveChat();
@@ -14309,7 +15139,7 @@ function bindSettingsApp() {
       toast("已从备用存储恢复");
     });
   });
-  $("#exportAllBtn")?.addEventListener("click", exportAllData);
+  $("#exportAllBtn")?.addEventListener("click", openExportDataSheet);
   $("#importAllBtn")?.addEventListener("click", importAllData);
   $("#resetAllBtn")?.addEventListener("click", resetAllData);
 }
@@ -14714,7 +15544,7 @@ function cleanCalendarEntries(entries) {
 function cardSignature(card) {
   const type = card?.type || "text";
   const groupKey = card?.groupId || "";
-  if (type === "sticker") return `sticker::${groupKey}::${card.image || normalizeText(card.text)}`;
+  if (type === "sticker") return `sticker::${groupKey}::${stickerImageValue(card)}`;
   return `${type}::${groupKey}::${normalizeText(card?.text)}`;
 }
 
@@ -14737,86 +15567,163 @@ function isBuiltinGroup(group) {
   return GROUPED_CARD_TYPES.has(scope) && BUILTIN_GROUP_NAMES.has(normalizeText(group.name));
 }
 
-function collectUserData() {
-  const settings = { ...S.settings };
-  delete settings.notify;
-  delete settings.keepAlive;
-  const builtinSignatures = builtinCardSignatures();
-  return {
-    profile: { ...S.profile },
-    appearance: { ...S.appearance },
-    settings,
-    home: {
+const DATA_MODULES = [
+  { key: "cards", label: "字卡库", hint: "字卡与分组", present: (data) => isObject(data.cards) },
+  { key: "chat", label: "微信聊天记录", hint: "对话与引用", present: (data) => isObject(data.chat) },
+  { key: "memories", label: "回忆", hint: "收藏的回忆", present: (data) => isObject(data.memories) },
+  { key: "homeRoom", label: "小家", hint: "房间配色与状态", present: (data) => isObject(data.homeRoom) && (isObject(data.homeRoom.colors) || isObject(data.homeRoom.stats)) },
+  { key: "whispers", label: "密语", hint: "密语列表", present: (data) => isObject(data.homeRoom) && Array.isArray(data.homeRoom.whispers) },
+  { key: "deepChat", label: "深度交流", hint: "深度交流记录", present: (data) => isObject(data.homeRoom) && Array.isArray(data.homeRoom.deepChat) },
+  { key: "blackboard", label: "黑板便签", hint: "首页便签", present: (data) => isObject(data.blackboard) },
+  { key: "profile", label: "资料", hint: "名称与头像", present: (data) => isObject(data.profile) },
+  { key: "appearance", label: "外观", hint: "主题与字体", present: (data) => isObject(data.appearance) },
+  { key: "settings", label: "偏好设置", hint: "回复与主动", present: (data) => isObject(data.settings) },
+  { key: "home", label: "首页布局", hint: "图标与模块", present: (data) => isObject(data.home) },
+  { key: "mail", label: "邮箱", hint: "信件", present: (data) => isObject(data.mail) },
+  { key: "ledger", label: "记账", hint: "余额与流水", present: (data) => isObject(data.ledger) },
+  { key: "calendar", label: "日历手账", hint: "手账与经期", present: (data) => isObject(data.calendar) },
+  { key: "gifts", label: "礼物柜", hint: "礼物", present: (data) => isObject(data.gifts) },
+  { key: "moments", label: "朋友圈", hint: "动态", present: (data) => isObject(data.moments) },
+  { key: "entertainment", label: "娱乐", hint: "测试与问卷", present: (data) => isObject(data.entertainment) },
+  { key: "shop", label: "商城", hint: "购物车与订单", present: (data) => isObject(data.shop) },
+];
+
+function dataModulesIn(source) {
+  if (!isObject(source)) return [];
+  return DATA_MODULES.filter((module) => {
+    try {
+      return module.present(source);
+    } catch (error) {
+      return false;
+    }
+  }).map((module) => module.key);
+}
+
+function collectUserData(modules = null) {
+  const selected = Array.isArray(modules) ? new Set(modules) : null;
+  const has = (key) => !selected || selected.has(key);
+  const data = {};
+  if (has("profile")) data.profile = { ...S.profile };
+  if (has("appearance")) data.appearance = { ...S.appearance };
+  if (has("settings")) {
+    const settings = { ...S.settings };
+    delete settings.notify;
+    delete settings.keepAlive;
+    data.settings = settings;
+  }
+  if (has("home")) {
+    data.home = {
       order: S.home.order,
       pages: S.home.pages,
       page: S.home.page,
       modulePage: S.home.modulePage,
       moduleOrder: S.home.moduleOrder,
       phrase: S.home.phrase,
-    },
-    blackboard: { notes: S.blackboard.notes },
-    cards: {
+    };
+  }
+  if (has("blackboard")) data.blackboard = { notes: S.blackboard.notes };
+  if (has("cards")) {
+    const builtinSignatures = builtinCardSignatures();
+    data.cards = {
       groups: (S.cards.groups || []).filter((group) => !isBuiltinGroup(group)),
-      cards: (S.cards.cards || []).filter((card) => !isBuiltinCard(card, builtinSignatures)),
-    },
-    chat: { messages: S.chat.messages },
-    mail: {
+      cards: (S.cards.cards || [])
+        .filter((card) => !isBuiltinCard(card, builtinSignatures))
+        .map((card) => {
+          if (card.type !== "sticker") return card;
+          const { mediaKey, ...rest } = card;
+          return { ...rest, image: cardImageSrc(card) };
+        }),
+    };
+  }
+  if (has("chat")) {
+    data.chat = {
+      messages: (S.chat.messages || []).map((message) => {
+        if (message.type !== "sticker" || !message.mediaKey) return message;
+        return { ...message, image: cardImageSrc(message), mediaKey: undefined };
+      }),
+    };
+  }
+  if (has("mail")) {
+    data.mail = {
       letters: S.mail.letters,
       settings: S.mail.settings,
-    },
-    ledger: {
+    };
+  }
+  if (has("ledger")) {
+    data.ledger = {
       balance: S.ledger.balance,
       transactions: S.ledger.transactions,
-    },
-    calendar: {
+    };
+  }
+  if (has("calendar")) {
+    data.calendar = {
       entries: cleanCalendarEntries(S.calendar.entries),
       anniversaries: S.calendar.anniversaries,
       periods: S.calendar.periods,
-    },
-    gifts: { items: S.gifts.items },
-    entertainment: {
+    };
+  }
+  if (has("gifts")) data.gifts = { items: S.gifts.items };
+  if (has("entertainment")) {
+    data.entertainment = {
       tests: S.entertainment.tests,
       surveys: S.entertainment.surveys,
-    },
-    moments: {
+    };
+  }
+  if (has("moments")) {
+    data.moments = {
       background: S.moments.background,
       posts: S.moments.posts,
-    },
-    memories: { items: S.memories.items },
-    shop: {
+    };
+  }
+  if (has("memories")) data.memories = { items: S.memories.items };
+  if (has("shop")) {
+    data.shop = {
       custom: S.shop.custom,
       cart: S.shop.cart,
       orders: S.shop.orders,
-    },
-    homeRoom: {
-      colors: S.homeRoom.colors,
-      whispers: (S.homeRoom.whispers || []).filter((item) => !String(item.id || "").startsWith(DEFAULT_WHISPER_PREFIX)),
-      deepChat: S.homeRoom.deepChat,
-    },
-  };
+    };
+  }
+  if (has("homeRoom") || has("whispers") || has("deepChat")) {
+    const homeRoom = {};
+    if (has("homeRoom")) {
+      homeRoom.colors = S.homeRoom.colors;
+      homeRoom.stats = S.homeRoom.stats;
+    }
+    if (has("whispers")) {
+      homeRoom.whispers = (S.homeRoom.whispers || []).filter((item) => !String(item.id || "").startsWith(DEFAULT_WHISPER_PREFIX));
+      const usedGroupIds = new Set(homeRoom.whispers.map((item) => item.groupId).filter(Boolean));
+      homeRoom.whisperGroups = (S.homeRoom.whisperGroups || []).filter((group) => usedGroupIds.has(group.id));
+    }
+    if (has("deepChat")) homeRoom.deepChat = S.homeRoom.deepChat;
+    data.homeRoom = homeRoom;
+  }
+  return data;
 }
 
-function buildImportedState(source) {
-  const next = makeDefaultState();
-  const builtinSignatures = builtinCardSignatures();
-  if (isObject(source.profile)) next.profile = deepMerge(next.profile, source.profile);
-  if (isObject(source.appearance)) next.appearance = deepMerge(next.appearance, source.appearance);
-  if (isObject(source.settings)) {
+function buildImportedState(source, modules = null) {
+  const selected = Array.isArray(modules) ? new Set(modules) : null;
+  const has = (key) => !selected || selected.has(key);
+  // 只导入勾选的内容时，未勾选的部分保留当前数据。
+  const next = selected ? deepMerge(makeDefaultState(), S) : makeDefaultState();
+  const builtinSignatures = has("cards") ? builtinCardSignatures() : null;
+  if (has("profile") && isObject(source.profile)) next.profile = deepMerge(next.profile, source.profile);
+  if (has("appearance") && isObject(source.appearance)) next.appearance = deepMerge(next.appearance, source.appearance);
+  if (has("settings") && isObject(source.settings)) {
     next.settings = deepMerge(next.settings, source.settings);
     delete next.settings.notify;
     delete next.settings.keepAlive;
   }
-  if (isObject(source.home)) {
+  if (has("home") && isObject(source.home)) {
     const home = {};
     for (const key of ["order", "pages", "page", "modulePage", "moduleOrder", "phrase"]) {
       if (key in source.home) home[key] = source.home[key];
     }
     next.home = deepMerge(next.home, home);
   }
-  if (isObject(source.blackboard) && Array.isArray(source.blackboard.notes)) {
+  if (has("blackboard") && isObject(source.blackboard) && Array.isArray(source.blackboard.notes)) {
     next.blackboard.notes = source.blackboard.notes;
   }
-  if (isObject(source.cards)) {
+  if (has("cards") && isObject(source.cards)) {
     if (Array.isArray(source.cards.groups)) {
       const existingGroups = new Set(next.cards.groups.map((group) => group.id));
       source.cards.groups
@@ -14836,77 +15743,174 @@ function buildImportedState(source) {
         });
     }
   }
-  if (isObject(source.chat) && Array.isArray(source.chat.messages)) {
+  if (has("chat") && isObject(source.chat) && Array.isArray(source.chat.messages)) {
     next.chat.messages = source.chat.messages;
   }
-  if (isObject(source.mail)) {
+  if (has("mail") && isObject(source.mail)) {
     if (Array.isArray(source.mail.letters)) next.mail.letters = source.mail.letters;
     if (isObject(source.mail.settings)) next.mail.settings = deepMerge(next.mail.settings, source.mail.settings);
   }
-  if (isObject(source.ledger)) {
+  if (has("ledger") && isObject(source.ledger)) {
     if (Number.isFinite(Number(source.ledger.balance))) next.ledger.balance = Number(source.ledger.balance);
     if (Array.isArray(source.ledger.transactions)) next.ledger.transactions = source.ledger.transactions;
   }
-  if (isObject(source.calendar)) {
+  if (has("calendar") && isObject(source.calendar)) {
     next.calendar.entries = cleanCalendarEntries(source.calendar.entries);
     if (Array.isArray(source.calendar.anniversaries)) next.calendar.anniversaries = source.calendar.anniversaries;
     if (Array.isArray(source.calendar.periods)) next.calendar.periods = source.calendar.periods;
   }
-  if (isObject(source.gifts) && Array.isArray(source.gifts.items)) next.gifts.items = source.gifts.items;
-  if (isObject(source.entertainment)) {
+  if (has("gifts") && isObject(source.gifts) && Array.isArray(source.gifts.items)) next.gifts.items = source.gifts.items;
+  if (has("entertainment") && isObject(source.entertainment)) {
     if (Array.isArray(source.entertainment.tests)) next.entertainment.tests = source.entertainment.tests;
     if (Array.isArray(source.entertainment.surveys)) next.entertainment.surveys = source.entertainment.surveys;
   }
-  if (isObject(source.moments)) {
+  if (has("moments") && isObject(source.moments)) {
     if (typeof source.moments.background === "string") next.moments.background = source.moments.background;
     if (Array.isArray(source.moments.posts)) next.moments.posts = source.moments.posts;
   }
-  if (isObject(source.memories) && Array.isArray(source.memories.items)) next.memories.items = source.memories.items;
-  if (isObject(source.shop)) {
+  if (has("memories") && isObject(source.memories) && Array.isArray(source.memories.items)) next.memories.items = source.memories.items;
+  if (has("shop") && isObject(source.shop)) {
     if (Array.isArray(source.shop.custom)) next.shop.custom = source.shop.custom;
     if (Array.isArray(source.shop.cart)) next.shop.cart = source.shop.cart;
     if (Array.isArray(source.shop.orders)) next.shop.orders = source.shop.orders;
   }
   if (isObject(source.homeRoom)) {
-    if (isObject(source.homeRoom.colors)) next.homeRoom.colors = deepMerge(next.homeRoom.colors, source.homeRoom.colors);
-    if (Array.isArray(source.homeRoom.whispers)) {
-      const existingWhispers = new Set(next.homeRoom.whispers.map((item) => item.id));
+    if (has("homeRoom")) {
+      if (isObject(source.homeRoom.colors)) next.homeRoom.colors = deepMerge(next.homeRoom.colors, source.homeRoom.colors);
+      if (isObject(source.homeRoom.stats)) next.homeRoom.stats = deepMerge(next.homeRoom.stats, source.homeRoom.stats);
+    }
+    if (has("whispers") && Array.isArray(source.homeRoom.whispers)) {
+      const ensureNextWhisperGroup = (name) => {
+        const clean = String(name || "").trim();
+        if (!clean) return null;
+        let group = next.homeRoom.whisperGroups.find((item) => item.name === clean);
+        if (!group) {
+          group = { id: uid("wg"), name: clean, order: next.homeRoom.whisperGroups.length, createdAt: Date.now() };
+          next.homeRoom.whisperGroups.push(group);
+        }
+        return group;
+      };
+      const groupIdMap = new Map();
+      if (Array.isArray(source.homeRoom.whisperGroups)) {
+        for (const group of source.homeRoom.whisperGroups) {
+          if (!group || !group.name) continue;
+          const target = ensureNextWhisperGroup(group.name);
+          if (target && group.id) groupIdMap.set(group.id, target.id);
+        }
+      }
+      const existingWhispers = new Set(next.homeRoom.whispers.map((item) => `${item.groupId || ""}::${normalizeText(item.text)}`));
       source.homeRoom.whispers
-        .filter((item) => item && item.id && !String(item.id).startsWith(DEFAULT_WHISPER_PREFIX) && !existingWhispers.has(item.id))
+        .filter((item) => item && item.id && !String(item.id).startsWith(DEFAULT_WHISPER_PREFIX))
         .forEach((item) => {
-          next.homeRoom.whispers.push(item);
-          existingWhispers.add(item.id);
+          const text = String(item.text || "").trim();
+          if (!text) return;
+          let groupId = "";
+          if (item.groupId && groupIdMap.has(item.groupId)) groupId = groupIdMap.get(item.groupId);
+          else if (typeof item.groupId === "string" && next.homeRoom.whisperGroups.some((group) => group.id === item.groupId)) groupId = item.groupId;
+          const key = `${groupId}::${normalizeText(text)}`;
+          if (existingWhispers.has(key)) return;
+          existingWhispers.add(key);
+          next.homeRoom.whispers.push({ ...item, text, groupId });
         });
     }
-    if (Array.isArray(source.homeRoom.deepChat)) next.homeRoom.deepChat = source.homeRoom.deepChat;
+    if (has("deepChat") && Array.isArray(source.homeRoom.deepChat)) next.homeRoom.deepChat = source.homeRoom.deepChat;
   }
   return next;
 }
 
-function exportAllData() {
+function openExportDataSheet() {
+  const selected = new Set(DATA_MODULES.map((module) => module.key));
+  showSheet({
+    title: "导出用户数据",
+    body: `
+      <p class="hint-text">勾选要导出的内容，没勾选的不会写进文件。</p>
+      <div class="export-types">
+        ${DATA_MODULES.map((module) => `
+          <label class="export-type">
+            <input type="checkbox" data-data-module="${module.key}" checked>
+            <span>${module.label}</span>
+            <b>${module.hint}</b>
+          </label>
+        `).join("")}
+      </div>
+    `,
+    actions: `<button class="btn ghost" data-sheet-close>取消</button><button class="btn primary" id="doExportData">导出所选</button>`,
+    onMount(host) {
+      host.querySelectorAll("[data-data-module]").forEach((input) => {
+        input.addEventListener("change", () => {
+          if (input.checked) selected.add(input.dataset.dataModule);
+          else selected.delete(input.dataset.dataModule);
+        });
+      });
+      host.querySelector("#doExportData")?.addEventListener("click", () => {
+        const chosen = DATA_MODULES.map((module) => module.key).filter((key) => selected.has(key));
+        if (!chosen.length) {
+          toast("至少选一项");
+          return;
+        }
+        closeSheet();
+        setTimeout(() => exportAllData(chosen), 80);
+      });
+    },
+  });
+}
+
+function exportAllData(modules = null) {
+  const data = collectUserData(modules);
   const payload = {
     format: "mengjian-user-data",
     version: 3,
     exportedAt: new Date().toISOString(),
     source: "梦间",
-    data: collectUserData(),
+    modules: Array.isArray(modules) ? modules : dataModulesIn(data),
+    data,
   };
   downloadFile(`梦间-用户数据-${dateKey()}.json`, JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
   toast("已导出用户数据");
 }
 
-function importAllData() {
-  pickFile(".json,application/json", (file) => {
-    readFileText(file, (text) => {
-      try {
-        const parsed = JSON.parse(text);
-        if (!isObject(parsed)) throw new Error("invalid");
-        const source = isObject(parsed.data) ? parsed.data : parsed;
-        showConfirm("导入用户数据", "当前对话、字卡和用户设置会被导入的数据覆盖。", "导入", async () => {
-          const merged = buildImportedState(source);
+function openImportDataSheet(source) {
+  const available = dataModulesIn(source);
+  if (!available.length) {
+    toast("文件里没有可导入的内容");
+    return;
+  }
+  const selected = new Set(available);
+  showSheet({
+    title: "导入用户数据",
+    body: `
+      <p class="hint-text">勾选要恢复的内容，没勾选的部分会保留当前数据。</p>
+      <div class="export-types">
+        ${DATA_MODULES.filter((module) => available.includes(module.key)).map((module) => `
+          <label class="export-type">
+            <input type="checkbox" data-data-module="${module.key}" checked>
+            <span>${module.label}</span>
+            <b>${module.hint}</b>
+          </label>
+        `).join("")}
+      </div>
+    `,
+    actions: `<button class="btn ghost" data-sheet-close>取消</button><button class="btn primary" id="doImportData">导入所选</button>`,
+    onMount(host) {
+      host.querySelectorAll("[data-data-module]").forEach((input) => {
+        input.addEventListener("change", () => {
+          if (input.checked) selected.add(input.dataset.dataModule);
+          else selected.delete(input.dataset.dataModule);
+        });
+      });
+      host.querySelector("#doImportData")?.addEventListener("click", () => {
+        const chosen = available.filter((key) => selected.has(key));
+        if (!chosen.length) {
+          toast("至少选一项");
+          return;
+        }
+        showConfirm("导入用户数据", "只会覆盖勾选的内容，其余保持当前数据。", "导入", async () => {
+          const merged = buildImportedState(source, chosen);
           merged.savedAt = Date.now();
           S = merged;
           ensureState();
+          // 导入进来的表情包图片放进 IndexedDB，避免主状态再次被图片撑爆。
+          await prepareStickerMedia();
           saveState({ force: true });
           ui.draft = "";
           ui.quoteId = null;
@@ -14916,6 +15920,19 @@ function importAllData() {
           closeSheet();
           toast("已导入用户数据");
         });
+      });
+    },
+  });
+}
+
+function importAllData() {
+  pickFile(".json,application/json", (file) => {
+    readFileText(file, (text) => {
+      try {
+        const parsed = JSON.parse(text);
+        if (!isObject(parsed)) throw new Error("invalid");
+        const source = isObject(parsed.data) ? parsed.data : parsed;
+        openImportDataSheet(source);
       } catch (error) {
         toast("文件无法读取");
       }
@@ -16242,6 +17259,7 @@ function renderHomeRoomApp() {
         <button class="icon-btn" data-back aria-label="返回">${icon("back", 20)}</button>
         <div class="header-main"><div class="app-title">小家</div></div>
         <div class="header-actions">
+          <button class="icon-btn" id="roomCardsBtn" aria-label="字卡">${icon("cards", 18)}</button>
           <button class="icon-btn" id="roomWhispersBtn" aria-label="密语">${icon("whisper", 18)}</button>
         </div>
       </header>
@@ -16271,28 +17289,100 @@ function renderHomeRoomApp() {
   `;
 }
 
+function openRoomCardsSheet() {
+  const total = (S.cards.cards || []).length;
+  const emojiCount = (S.cards.cards || []).filter((card) => card.type === "emoji").length;
+  showSheet({
+    title: "小家的字卡",
+    body: `
+      <p class="hint-text">字卡会参与小家里的回应和便签表情。当前共 ${total} 张，其中表情 ${emojiCount} 张。</p>
+      <div class="setting-field-row"><span class="row-label">导入文件</span><span class="row-value">JSON / TXT</span></div>
+    `,
+    actions: `<button class="btn ghost" data-sheet-close>关闭</button><button class="btn primary" id="roomImportCardsBtn">${icon("upload", 15)}导入字卡</button>`,
+    onMount(host) {
+      host.querySelector("#roomImportCardsBtn")?.addEventListener("click", () => {
+        closeSheet();
+        setTimeout(() => {
+          importCardsFile(() => {
+            if (currentApp() === "homeRoom") renderApp();
+          });
+        }, 100);
+      });
+    },
+  });
+}
+
+function whisperGroupsSorted() {
+  return (S.homeRoom.whisperGroups || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0));
+}
+
+function ensureWhisperGroup(name) {
+  const clean = String(name || "").trim();
+  if (!clean) return null;
+  const existing = (S.homeRoom.whisperGroups || []).find((group) => group.name === clean);
+  if (existing) return existing;
+  const group = { id: uid("wg"), name: clean, order: (S.homeRoom.whisperGroups || []).length, createdAt: Date.now() };
+  S.homeRoom.whisperGroups.push(group);
+  return group;
+}
+
 function renderWhisperLibrary() {
-  const whispers = S.homeRoom.whispers.slice().sort((a, b) => b.createdAt - a.createdAt);
+  const groups = whisperGroupsSorted();
+  const groupMap = Object.fromEntries(groups.map((group) => [group.id, group]));
+  if (ui.whisperGroup !== "all" && ui.whisperGroup !== "none" && !groupMap[ui.whisperGroup]) ui.whisperGroup = "all";
+  let whispers = S.homeRoom.whispers.slice().sort((a, b) => b.createdAt - a.createdAt);
+  if (ui.whisperGroup === "none") {
+    whispers = whispers.filter((item) => !item.groupId || !groupMap[item.groupId]);
+  } else if (ui.whisperGroup !== "all") {
+    whispers = whispers.filter((item) => item.groupId === ui.whisperGroup);
+  }
+  const chips = [
+    { id: "all", name: "全部" },
+    ...groups.map((group) => ({ id: group.id, name: group.name })),
+    { id: "none", name: "未分组" },
+  ];
   return `
     <div class="app home-room-app">
       <header class="app-header">
         <button class="icon-btn" id="roomBack" aria-label="返回">${icon("back", 20)}</button>
-        <div class="header-main"><div class="app-title">密语</div></div>
+        <div class="header-main"><div class="app-title">${ui.whisperSelectMode ? `已选 ${ui.selectedWhispers.size}` : "密语"}</div></div>
         <div class="header-actions">
-          <button class="icon-btn" id="whisperExportBtn" aria-label="导出密语">${icon("download", 18)}</button>
-          <button class="icon-btn filled" id="whisperAddBtn" aria-label="添加密语">${icon("plus", 18)}</button>
+          ${ui.whisperSelectMode
+            ? `<button class="icon-btn" id="whisperSelectAll" aria-label="全选">${icon("check", 18)}</button><button class="icon-btn" id="whisperCancelSelect" aria-label="取消">${icon("close", 18)}</button>`
+            : `<button class="icon-btn" id="whisperManageBtn" aria-label="管理密语">${icon("more", 18)}</button><button class="icon-btn" id="whisperExportBtn" aria-label="导出密语">${icon("download", 18)}</button><button class="icon-btn filled" id="whisperAddBtn" aria-label="添加密语">${icon("plus", 18)}</button>`}
         </div>
       </header>
       <div class="app-body">
-        <div class="whisper-list">
-          ${whispers.length ? whispers.map((item) => `
-            <div class="whisper-item">
-              <span class="whisper-text">${escapeHTML(item.text)}</span>
-              <button class="icon-btn" data-whisper-edit="${item.id}" aria-label="编辑">${icon("edit", 15)}</button>
-              <button class="icon-btn" data-whisper-delete="${item.id}" aria-label="删除">${icon("trash", 15)}</button>
-            </div>
-          `).join("") : `<div class="empty">${icon("whisper", 32)}<p>还没有密语</p></div>`}
+        <div class="chip-scroll whisper-filter">
+          ${chips.map((chip) => `<button class="chip ${ui.whisperGroup === chip.id ? "active" : ""}" data-whisper-group-filter="${chip.id}">${escapeHTML(chip.name)}</button>`).join("")}
         </div>
+        <div class="whisper-list">
+          ${whispers.length ? whispers.map((item) => {
+            const selected = ui.selectedWhispers.has(item.id);
+            const group = item.groupId ? groupMap[item.groupId] : null;
+            return `
+              <div class="whisper-item ${ui.whisperSelectMode ? "selectable" : ""} ${selected ? "selected" : ""}" data-whisper-row="${item.id}">
+                ${ui.whisperSelectMode ? `<span class="card-check ${selected ? "on" : ""}">${icon("check", 12)}</span>` : ""}
+                <div class="whisper-main">
+                  <span class="whisper-text">${escapeHTML(item.text)}</span>
+                  ${group ? `<span class="whisper-group-tag">${escapeHTML(group.name)}</span>` : ""}
+                </div>
+                ${ui.whisperSelectMode ? "" : `
+                  <button class="icon-btn" data-whisper-edit="${item.id}" aria-label="编辑">${icon("edit", 15)}</button>
+                  <button class="icon-btn" data-whisper-delete="${item.id}" aria-label="删除">${icon("trash", 15)}</button>
+                `}
+              </div>
+            `;
+          }).join("") : `<div class="empty">${icon("whisper", 32)}<p>还没有密语</p></div>`}
+        </div>
+        ${ui.whisperSelectMode ? `
+          <div class="bulk-bar">
+            <span class="bulk-count">已选 ${ui.selectedWhispers.size}</span>
+            <button data-whisper-bulk="all">全选</button>
+            <button data-whisper-bulk="move">分组</button>
+            <button data-whisper-bulk="delete">删除</button>
+          </div>
+        ` : ""}
       </div>
     </div>
   `;
@@ -16328,11 +17418,74 @@ function renderDeepChat() {
 function bindHomeRoomApp() {
   if (ui.homeRoomView === "whispers") {
     $("#roomBack")?.addEventListener("click", () => {
+      if (ui.whisperSelectMode) {
+        ui.whisperSelectMode = false;
+        ui.selectedWhispers.clear();
+        renderApp();
+        return;
+      }
       ui.homeRoomView = "room";
       renderApp();
     });
     $("#whisperAddBtn")?.addEventListener("click", () => openWhisperSheet());
-    $("#whisperExportBtn")?.addEventListener("click", exportWhispersTXT);
+    $("#whisperExportBtn")?.addEventListener("click", exportWhispersJSON);
+    $("#whisperManageBtn")?.addEventListener("click", openWhisperManagerSheet);
+    $("#whisperCancelSelect")?.addEventListener("click", () => {
+      ui.whisperSelectMode = false;
+      ui.selectedWhispers.clear();
+      renderApp();
+    });
+    $("#whisperSelectAll")?.addEventListener("click", () => {
+      const ids = $$("[data-whisper-row]").map((node) => node.dataset.whisperRow);
+      const allSelected = ids.length > 0 && ids.every((id) => ui.selectedWhispers.has(id));
+      ui.selectedWhispers.clear();
+      if (!allSelected) ids.forEach((id) => ui.selectedWhispers.add(id));
+      renderApp();
+    });
+    $$("[data-whisper-group-filter]").forEach((button) => {
+      button.addEventListener("click", () => {
+        ui.whisperGroup = button.dataset.whisperGroupFilter;
+        ui.selectedWhispers.clear();
+        renderApp();
+      });
+    });
+    $$("[data-whisper-row]").forEach((row) => {
+      row.addEventListener("click", (event) => {
+        if (!ui.whisperSelectMode) return;
+        if (event.target.closest("button")) return;
+        const id = row.dataset.whisperRow;
+        if (ui.selectedWhispers.has(id)) ui.selectedWhispers.delete(id);
+        else ui.selectedWhispers.add(id);
+        renderApp();
+      });
+    });
+    $$("[data-whisper-bulk]").forEach((button) => {
+      button.addEventListener("click", () => {
+        if (button.dataset.whisperBulk === "all") {
+          const ids = $$("[data-whisper-row]").map((node) => node.dataset.whisperRow);
+          const allSelected = ids.length > 0 && ids.every((id) => ui.selectedWhispers.has(id));
+          ui.selectedWhispers.clear();
+          if (!allSelected) ids.forEach((id) => ui.selectedWhispers.add(id));
+          renderApp();
+          return;
+        }
+        if (!ui.selectedWhispers.size) {
+          toast("还没有选择");
+          return;
+        }
+        if (button.dataset.whisperBulk === "move") {
+          openWhisperMoveSheet();
+          return;
+        }
+        const count = ui.selectedWhispers.size;
+        S.homeRoom.whispers = S.homeRoom.whispers.filter((entry) => !ui.selectedWhispers.has(entry.id));
+        ui.selectedWhispers.clear();
+        ui.whisperSelectMode = false;
+        saveState();
+        renderApp();
+        toast(`已删除 ${count} 条密语`);
+      });
+    });
     $$("[data-whisper-edit]").forEach((button) => {
       button.addEventListener("click", () => {
         const item = S.homeRoom.whispers.find((entry) => entry.id === button.dataset.whisperEdit);
@@ -16342,6 +17495,7 @@ function bindHomeRoomApp() {
     $$("[data-whisper-delete]").forEach((button) => {
       button.addEventListener("click", () => {
         S.homeRoom.whispers = S.homeRoom.whispers.filter((entry) => entry.id !== button.dataset.whisperDelete);
+        ui.selectedWhispers.delete(button.dataset.whisperDelete);
         saveState();
         renderApp();
       });
@@ -16357,6 +17511,8 @@ function bindHomeRoomApp() {
       renderApp();
     });
     $("#deepWhispersBtn")?.addEventListener("click", () => {
+      ui.whisperSelectMode = false;
+      ui.selectedWhispers.clear();
       ui.homeRoomView = "whispers";
       renderApp();
     });
@@ -16395,6 +17551,8 @@ function bindHomeRoomApp() {
         return;
       }
       if (action === "whisper") {
+        ui.whisperSelectMode = false;
+        ui.selectedWhispers.clear();
         ui.homeRoomView = "whispers";
         renderApp();
         return;
@@ -16403,9 +17561,12 @@ function bindHomeRoomApp() {
     });
   });
   $("#roomWhispersBtn")?.addEventListener("click", () => {
+    ui.whisperSelectMode = false;
+    ui.selectedWhispers.clear();
     ui.homeRoomView = "whispers";
     renderApp();
   });
+  $("#roomCardsBtn")?.addEventListener("click", openRoomCardsSheet);
 }
 
 function showRoomBubble(text) {
@@ -16659,6 +17820,8 @@ function openRoomActionSheet(action) {
 }
 
 function openWhisperSheet(item = null) {
+  const groups = whisperGroupsSorted();
+  const currentGroup = item?.groupId || "";
   showSheet({
     title: item ? "编辑密语" : "新的密语",
     body: `
@@ -16666,17 +17829,35 @@ function openWhisperSheet(item = null) {
         <label class="field-label">只说给彼此听</label>
         <textarea class="textarea" id="whisperText" maxlength="60" placeholder="写一句很轻的话">${item ? escapeHTML(item.text) : ""}</textarea>
       </div>
+      <div class="field">
+        <label class="field-label">分组</label>
+        <select class="select" id="whisperGroupSelect">
+          <option value="" ${!currentGroup ? "selected" : ""}>无分组</option>
+          ${groups.map((group) => `<option value="${group.id}" ${group.id === currentGroup ? "selected" : ""}>${escapeHTML(group.name)}</option>`).join("")}
+        </select>
+      </div>
     `,
     actions: `<button class="btn ghost" data-sheet-close>取消</button><button class="btn primary" id="saveWhisper">保存</button>`,
     onMount(host) {
       host.querySelector("#saveWhisper").addEventListener("click", () => {
         const text = host.querySelector("#whisperText").value.trim();
+        const groupId = host.querySelector("#whisperGroupSelect").value;
         if (!text) {
           toast("还没有写");
           return;
         }
-        if (item) item.text = text;
-        else S.homeRoom.whispers.push({ id: uid("w"), text, createdAt: Date.now() });
+        const key = `${groupId || ""}::${normalizeText(text)}`;
+        const duplicate = S.homeRoom.whispers.some((entry) => entry.id !== item?.id && `${entry.groupId || ""}::${normalizeText(entry.text)}` === key);
+        if (duplicate) {
+          toast("这个分组里已经有这句密语了");
+          return;
+        }
+        if (item) {
+          item.text = text;
+          item.groupId = groupId;
+        } else {
+          S.homeRoom.whispers.push({ id: uid("w"), text, groupId, createdAt: Date.now() });
+        }
         saveState();
         closeSheet();
         renderApp();
@@ -17443,6 +18624,7 @@ function catchUpTimers() {
   if (S.shop.nextPartnerAt && S.shop.nextPartnerAt <= now) {
     fireShopPartner();
   }
+  processBlackboardReplies();
   checkCalendarProactive();
 }
 
@@ -17451,6 +18633,8 @@ async function init() {
   ui.booted = true;
   const restored = await restoreFromIndexedDb();
   if (restored) ensureState();
+  // 表情包图片单独存在 IndexedDB，先把缓存读回来再渲染，避免打开后一片空白。
+  await prepareStickerMedia();
   baseStamp = Number(S.savedAt) || 0;
   applyAppearance();
   renderHome();

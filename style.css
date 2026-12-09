@@ -4261,35 +4261,141 @@ svg {
   width: calc(var(--note-w) * 100%);
   height: calc(var(--note-h) * 100%);
   z-index: var(--note-z, 1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   padding: 0;
-  border: 1px solid rgba(58, 48, 32, 0.28);
+  border: 0;
   border-radius: 0;
-  background: var(--note-color, #f0dfae);
+  background: transparent;
   color: #3d382d;
-  box-shadow:
-    0 2px 0 rgba(8, 16, 12, 0.35),
-    3px 3px 0 rgba(8, 16, 12, 0.18);
+  box-shadow: none;
   transform: rotate(var(--note-rot, 0deg));
   cursor: pointer;
-  overflow: hidden;
-  transition: transform 0.16s var(--ease-out), box-shadow 0.16s;
+  overflow: visible;
+  filter: drop-shadow(2px 3px 0 rgba(8, 16, 12, 0.3));
+  transition: transform 0.16s var(--ease-out), filter 0.16s;
+  --note-outline: color-mix(in srgb, var(--note-color, #f0dfae) 30%, #6b5363);
+  --note-border: color-mix(in srgb, var(--note-color, #f0dfae) 36%, #b9a7dd);
+  --note-paper: color-mix(in srgb, var(--note-color, #f0dfae) 11%, #fffdf8);
+  --note-band: color-mix(in srgb, var(--note-color, #f0dfae) 76%, #f6c8d4);
 }
 
 .bb-note::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 10px;
-  height: 10px;
-  background: linear-gradient(135deg, transparent 50%, rgba(0, 0, 0, 0.12) 50%);
-  pointer-events: none;
+  content: none;
 }
 
 .bb-note:active {
   transform: rotate(var(--note-rot, 0deg)) scale(0.97);
-  box-shadow: 0 1px 0 rgba(8, 16, 12, 0.35), 1px 1px 0 rgba(8, 16, 12, 0.16);
+  filter: drop-shadow(1px 1px 0 rgba(8, 16, 12, 0.28));
 }
+
+.bb-note-pin {
+  position: absolute;
+  left: 50%;
+  top: -6%;
+  z-index: 3;
+  width: 11px;
+  height: 10px;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 1px 0 rgba(79, 42, 56, 0.4));
+  pointer-events: none;
+}
+
+.bb-note-card,
+.bb-note-inner,
+.bb-note-face {
+  display: block;
+  box-sizing: border-box;
+  clip-path: polygon(
+    0% 10%, 2% 10%, 2% 6%, 6% 6%, 6% 3%, 10% 3%, 10% 0%,
+    90% 0%, 90% 3%, 94% 3%, 94% 6%, 98% 6%, 98% 10%, 100% 10%,
+    100% 90%, 98% 90%, 98% 94%, 94% 94%, 94% 97%, 90% 97%, 90% 100%,
+    10% 100%, 10% 97%, 6% 97%, 6% 94%, 2% 94%, 2% 90%, 0% 90%
+  );
+}
+
+.bb-note-card {
+  position: relative;
+  width: auto;
+  height: 100%;
+  aspect-ratio: 0.82 / 1;
+  max-width: 82%;
+  padding: 3px;
+  background: var(--note-outline);
+}
+
+.bb-note-inner {
+  width: 100%;
+  height: 100%;
+  padding: 3px;
+  background: var(--note-border);
+}
+
+.bb-note-face {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--note-paper);
+}
+
+.bb-note-band {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 8%;
+  height: 16%;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  background: var(--note-band);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    inset 0 -2px 0 rgba(130, 86, 104, 0.08);
+}
+
+.bb-note-band i {
+  width: 9%;
+  aspect-ratio: 1 / 1;
+  background: #f2d98f;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 1px 0 rgba(150, 120, 60, 0.22);
+}
+
+.bb-note-rows {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 31%;
+  bottom: 8%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+}
+
+.bb-note-row {
+  display: flex;
+  align-items: center;
+  gap: 7%;
+  min-height: 0;
+}
+
+.bb-note-diamond {
+  flex: none;
+  width: 18%;
+  aspect-ratio: 1 / 1;
+  clip-path: polygon(
+    35% 0%, 65% 0%, 65% 15%, 85% 15%, 85% 35%, 100% 35%,
+    100% 65%, 85% 65%, 85% 85%, 65% 85%, 65% 100%, 35% 100%,
+    35% 85%, 15% 85%, 15% 65%, 0% 65%, 0% 35%, 15% 35%, 15% 15%, 35% 15%
+  );
+}
+
+.bb-note-diamond.pink { background: #eaa9bc; }
+.bb-note-diamond.yellow { background: #f0d98a; }
+.bb-note-diamond.blue { background: #a9c9ea; }
 
 .bb-note-actions {
   position: absolute;
@@ -4319,17 +4425,14 @@ svg {
 }
 
 .bb-note-bar {
-  position: absolute;
-  left: 12%;
-  right: 12%;
-  top: 50%;
-  height: 9px;
-  transform: translateY(-50%);
-  border-radius: 1px;
-  background: var(--note-bar, #8f7a52);
+  flex: 1;
+  min-width: 0;
+  height: 3px;
+  min-height: 2px;
+  background: #a9c4ea;
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.16),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.14);
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -1px 0 rgba(110, 140, 180, 0.22);
   pointer-events: none;
 }
 
@@ -4592,24 +4695,93 @@ svg {
   letter-spacing: 0.04em;
 }
 
+.card-item.is-sticker {
+  padding: 7px;
+}
+
 .card-item.is-sticker .card-content {
-  align-items: flex-start;
+  align-items: stretch;
+  height: 100%;
 }
 
 .card-sticker {
   width: 100%;
+  height: 100%;
+  min-height: 96px;
   display: grid;
   place-items: center;
-  padding: 6px;
+  padding: 4px;
   border-radius: 12px;
   background: var(--surface-2);
+  overflow: hidden;
 }
 
 .card-sticker img {
+  width: 100%;
+  height: 100%;
   max-width: 100%;
   max-height: 132px;
   object-fit: contain;
   border-radius: 9px;
+}
+
+/* 表情包用方格缩略图，一行放多个，避免一张占一整行。 */
+.card-list.sticker-grid-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+}
+
+.card-list.sticker-grid-list .card-item {
+  padding: 6px;
+  aspect-ratio: 1 / 1;
+  min-width: 0;
+  position: relative;
+  border-radius: 14px;
+}
+
+.card-list.sticker-grid-list .card-item .card-content {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+
+.card-list.sticker-grid-list .card-sticker {
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.card-list.sticker-grid-list .card-sticker img {
+  max-height: none;
+  border-radius: 10px;
+}
+
+.card-list.sticker-grid-list .card-note,
+.card-list.sticker-grid-list .card-meta {
+  display: none;
+}
+
+.card-list.sticker-grid-list .card-more {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 24px;
+  height: 24px;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  backdrop-filter: blur(4px);
+}
+
+.card-list.sticker-grid-list .card-check {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  z-index: 2;
+  background: var(--surface);
+}
+
+.card-list.sticker-grid-list .card-item.selected .card-check {
+  background: var(--ink);
 }
 
 .sticker-import {
@@ -6166,6 +6338,11 @@ svg {
   gap: 8px;
 }
 
+.whisper-filter {
+  flex: none;
+  margin-bottom: 4px;
+}
+
 .whisper-item {
   display: flex;
   align-items: center;
@@ -6174,6 +6351,33 @@ svg {
   border-radius: 14px;
   border: 1px solid var(--line);
   background: var(--glass);
+}
+
+.whisper-item.selectable {
+  cursor: pointer;
+}
+
+.whisper-item.selected {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: var(--accent-soft);
+}
+
+.whisper-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.whisper-group-tag {
+  align-self: flex-start;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: 0.04em;
 }
 
 .whisper-text {
