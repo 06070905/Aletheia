@@ -19,6 +19,9 @@ const ICON_PATHS = {
   check: '<path d="m20 6-11 11-5-5"/>',
   send: '<path d="M21 3 10.5 13.5"/><path d="m21 3-7 18-3.5-7.5L3 10l18-7Z"/>',
   speak: '<path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3M8 21h8"/>',
+  play: '<path d="m8 5 11 7-11 7Z"/>',
+  pause: '<path d="M9 5v14M15 5v14"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
   trash: '<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
@@ -385,6 +388,7 @@ function makeDefaultState() {
       replyCountMin: 1,
       replyCountMax: 3,
       quoteChance: 45,
+      voiceChance: 20,
       multiSentence: false,
       readIgnoreEnabled: false,
       readIgnoreChance: 35,
@@ -757,6 +761,26 @@ async function prepareStickerMedia() {
       changed = true;
     }
   }
+  const migrateVoice = async (message) => {
+    if (!message || message.type !== "voice") return;
+    const embedded = typeof message.audio === "string" && message.audio.startsWith("data:audio/");
+    if (!embedded) return;
+    const key = message.mediaKey || `voice:${message.id}`;
+    message.mediaKey = key;
+    const dataUrl = message.audio;
+    message.audio = "";
+    mediaCache.set(key, dataUrl);
+    const ok = await mediaPut(key, dataUrl);
+    if (!ok) {
+      message.audio = dataUrl;
+      message.mediaKey = "";
+      mediaCache.delete(key);
+    } else {
+      changed = true;
+    }
+  };
+  for (const message of S.chat?.messages || []) await migrateVoice(message);
+  for (const message of S.homeRoom?.deepChat || []) await migrateVoice(message);
   if (changed) saveState({ force: true });
   return changed;
 }
@@ -784,6 +808,9 @@ async function cleanupMedia() {
     if (card.mediaKey) used.add(card.mediaKey);
   }
   for (const message of S.chat?.messages || []) {
+    if (message.mediaKey) used.add(message.mediaKey);
+  }
+  for (const message of S.homeRoom?.deepChat || []) {
     if (message.mediaKey) used.add(message.mediaKey);
   }
   const records = await mediaGetAll();
@@ -1119,6 +1146,9 @@ function ensureState() {
     if (typeof card.note !== "string") card.note = "";
     if (typeof card.image !== "string") card.image = "";
     if (typeof card.mediaKey !== "string") card.mediaKey = "";
+    card.rating = normalizeRatingValue(card.rating);
+    if (!Number.isFinite(card.ratedAt) || card.ratedAt < 0) card.ratedAt = 0;
+    if (!Number.isFinite(card.ratingDueAt) || card.ratingDueAt < 0) card.ratingDueAt = 0;
   });
   S.cards.cards = S.cards.cards.filter((card) => card.type !== "itinerary");
   const retiredGroups = new Set(S.cards.groups.filter((group) => group.scope === "itinerary").map((group) => group.id));
@@ -1310,6 +1340,9 @@ function ensureState() {
     if (typeof item.text !== "string") item.text = String(item.text || "");
     if (typeof item.groupId !== "string" || !whisperGroupIds.has(item.groupId)) item.groupId = "";
     if (!Number.isFinite(item.createdAt)) item.createdAt = Date.now() - index;
+    item.rating = normalizeRatingValue(item.rating);
+    if (!Number.isFinite(item.ratedAt) || item.ratedAt < 0) item.ratedAt = 0;
+    if (!Number.isFinite(item.ratingDueAt) || item.ratingDueAt < 0) item.ratingDueAt = 0;
   });
   S.homeRoom.whispers = S.homeRoom.whispers.filter((item) => item && typeof item === "object" && normalizeText(item.text));
   // 同一分组里的同一句密语只保留一条，自动去重。
@@ -1321,6 +1354,21 @@ function ensureState() {
     return true;
   });
   if (!Array.isArray(S.homeRoom.deepChat)) S.homeRoom.deepChat = [];
+  S.homeRoom.deepChat.forEach((message, index) => {
+    if (!message || typeof message !== "object") return;
+    if (!message.id) message.id = uid("dc");
+    if (message.sender !== "me") message.sender = "partner";
+    if (typeof message.text !== "string") message.text = "";
+    if (message.type !== "voice") message.type = "text";
+    if (!Number.isFinite(message.timestamp)) message.timestamp = Date.now() - index;
+    if (message.type === "voice") {
+      if (typeof message.transcript !== "string") message.transcript = message.text || "";
+      if (!Number.isFinite(message.duration)) message.duration = voiceDurationForText(message.text);
+      if (typeof message.mediaKey !== "string") message.mediaKey = "";
+      if (typeof message.audio !== "string") message.audio = "";
+    }
+  });
+  S.homeRoom.deepChat = S.homeRoom.deepChat.filter((message) => message && typeof message === "object");
   if (typeof S.homeRoom.lastDay !== "string") S.homeRoom.lastDay = "";
   if (!Number.isFinite(S.homeRoom.lastDriftAt)) S.homeRoom.lastDriftAt = 0;
 
@@ -1362,6 +1410,7 @@ const ui = {
   cardSort: "new",
   cardSelectMode: false,
   selectedCards: new Set(),
+  cardBadOnly: false,
   mailView: "list",
   mailOpenId: null,
   mailComposeSubject: "",
@@ -3259,6 +3308,425 @@ function requestNotificationPermission() {
   return Notification.requestPermission().then((permission) => permission === "granted");
 }
 
+/* -------------------- Voice -------------------- */
+
+const voiceState = {
+  active: false,
+  target: "",
+  recorder: null,
+  stream: null,
+  chunks: [],
+  startedAt: 0,
+  transcript: "",
+  recognition: null,
+  timer: null,
+};
+
+let voiceOverlay = null;
+let voicePlayer = null;
+
+function voiceAudioSrc(message) {
+  if (!message) return "";
+  if (message.mediaKey) return mediaCache.get(message.mediaKey) || message.audio || "";
+  return typeof message.audio === "string" ? message.audio : "";
+}
+
+function voiceBarHTML(message, isMe) {
+  const duration = clamp(Number(message.duration) || 1, 1, 60);
+  const width = clamp(84 + duration * 3.1, 96, 208);
+  return `
+    <button class="voice-bar ${isMe ? "me" : "them"}" data-voice-id="${escapeAttr(message.id)}" style="--voice-width:${width}px" aria-label="语音 ${duration} 秒">
+      <span class="voice-icon">${icon("play", 11)}</span>
+      <span class="voice-waves" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span class="voice-duration">${duration}″</span>
+    </button>
+  `;
+}
+
+function blobToDataURL(blob) {
+  return new Promise((resolve) => {
+    try {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+      reader.onerror = () => resolve("");
+      reader.readAsDataURL(blob);
+    } catch (error) {
+      resolve("");
+    }
+  });
+}
+
+function showVoiceOverlay() {
+  if (!voiceOverlay) {
+    voiceOverlay = document.createElement("div");
+    voiceOverlay.className = "voice-recording";
+    document.body.appendChild(voiceOverlay);
+  }
+  voiceOverlay.hidden = false;
+  voiceOverlay.innerHTML = `<span class="rec-dot"></span><span class="rec-time">0″</span><span class="rec-hint">松开发送</span>`;
+  clearInterval(voiceState.timer);
+  voiceState.timer = setInterval(() => {
+    if (!voiceState.active || !voiceOverlay) return;
+    const seconds = clamp(Math.round((Date.now() - voiceState.startedAt) / 1000), 0, 60);
+    const time = voiceOverlay.querySelector(".rec-time");
+    if (time) time.textContent = `${seconds}″`;
+  }, 200);
+}
+
+function hideVoiceOverlay() {
+  clearInterval(voiceState.timer);
+  voiceState.timer = null;
+  if (voiceOverlay) voiceOverlay.hidden = true;
+}
+
+function startVoiceRecognition() {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) return;
+  try {
+    const recognition = new Recognition();
+    recognition.lang = "zh-CN";
+    recognition.interimResults = true;
+    recognition.continuous = true;
+    recognition.onresult = (event) => {
+      let text = "";
+      for (let index = 0; index < event.results.length; index += 1) {
+        text += event.results[index][0].transcript;
+      }
+      voiceState.transcript = text.trim();
+    };
+    recognition.onerror = () => {};
+    recognition.start();
+    voiceState.recognition = recognition;
+  } catch (error) {}
+}
+
+function stopVoiceRecognition() {
+  const recognition = voiceState.recognition;
+  voiceState.recognition = null;
+  if (!recognition) return;
+  try { recognition.stop(); } catch (error) {}
+}
+
+async function startVoiceRecording(target) {
+  if (voiceState.active) return false;
+  if (target === "deep") {
+    if (isPeriodKey(dateKey())) {
+      roomPeriodReminder();
+      return false;
+    }
+    if (roomDeepLocked()) {
+      toast("有一方心情或精力太低了");
+      return false;
+    }
+  }
+  if (!navigator.mediaDevices?.getUserMedia || typeof window.MediaRecorder === "undefined") {
+    toast("这个浏览器不能录音");
+    return false;
+  }
+  let stream = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (error) {
+    toast("需要麦克风权限");
+    return false;
+  }
+  if (voiceState.active) {
+    stream.getTracks().forEach((track) => track.stop());
+    return false;
+  }
+  let recorder = null;
+  try {
+    recorder = new MediaRecorder(stream);
+  } catch (error) {
+    stream.getTracks().forEach((track) => track.stop());
+    toast("这个浏览器不能录音");
+    return false;
+  }
+  voiceState.active = true;
+  voiceState.target = target;
+  voiceState.recorder = recorder;
+  voiceState.stream = stream;
+  voiceState.chunks = [];
+  voiceState.startedAt = Date.now();
+  voiceState.transcript = "";
+  recorder.ondataavailable = (event) => {
+    if (event.data && event.data.size) voiceState.chunks.push(event.data);
+  };
+  try {
+    recorder.start();
+  } catch (error) {
+    voiceState.active = false;
+    recorder = null;
+    stream.getTracks().forEach((track) => track.stop());
+    toast("这个浏览器不能录音");
+    return false;
+  }
+  startVoiceRecognition();
+  showVoiceOverlay();
+  return true;
+}
+
+async function stopVoiceRecording({ cancel = false } = {}) {
+  if (!voiceState.active || !voiceState.recorder) return null;
+  const state = voiceState;
+  state.active = false;
+  hideVoiceOverlay();
+  stopVoiceRecognition();
+  const duration = clamp(Math.round((Date.now() - state.startedAt) / 1000), 1, 60);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = async () => {
+      if (settled) return;
+      settled = true;
+      try { state.stream?.getTracks().forEach((track) => track.stop()); } catch (error) {}
+      if (cancel) {
+        resolve(null);
+        return;
+      }
+      try {
+        await sleep(320);
+        const blob = new Blob(state.chunks, { type: state.recorder?.mimeType || "audio/webm" });
+        const audio = blob.size ? await blobToDataURL(blob) : "";
+        resolve(audio ? { audio, duration, transcript: state.transcript.trim() } : null);
+      } catch (error) {
+        resolve(null);
+      }
+    };
+    try {
+      state.recorder.onstop = finish;
+      if (state.recorder.state === "inactive") finish();
+      else state.recorder.stop();
+    } catch (error) {
+      finish();
+    }
+  });
+}
+
+async function sendUserVoice(target, result) {
+  if (!result?.audio) return;
+  const id = target === "chat" ? uid("m") : uid("dc");
+  const mediaKey = `voice:${id}`;
+  const stored = await mediaPut(mediaKey, result.audio);
+  const message = {
+    id,
+    sender: "me",
+    type: "voice",
+    text: result.transcript || "",
+    transcript: result.transcript || "",
+    duration: result.duration,
+    timestamp: Date.now(),
+    mediaKey: stored ? mediaKey : "",
+    audio: stored ? "" : result.audio,
+  };
+  if (target === "chat") {
+    message.read = false;
+    message.quote = null;
+    S.chat.messages.push(message);
+    ui.quoteId = null;
+    saveState();
+    refreshApp("chat");
+    return;
+  }
+  S.homeRoom.deepChat.push(message);
+  ui.deepDraft = "";
+  saveState();
+  renderApp();
+  const list = $("#deepMessages");
+  if (list) list.scrollTop = list.scrollHeight;
+}
+
+function bindHoldToTalk(button, target) {
+  if (!button) return;
+  let pressed = false;
+  let holdTimer = null;
+  let windowRelease = null;
+
+  const clearWindowRelease = () => {
+    if (!windowRelease) return;
+    window.removeEventListener("pointerup", windowRelease, true);
+    window.removeEventListener("pointercancel", windowRelease, true);
+    windowRelease = null;
+  };
+
+  const start = (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (voiceState.active) return;
+    event.preventDefault();
+    pressed = true;
+    button.classList.add("holding");
+    try { button.setPointerCapture?.(event.pointerId); } catch (error) {}
+    // 页面可能在录音时重新渲染，把按钮换掉；把松手事件挂到 window 上才不会漏掉。
+    clearWindowRelease();
+    windowRelease = () => finish();
+    window.addEventListener("pointerup", windowRelease, true);
+    window.addEventListener("pointercancel", windowRelease, true);
+    holdTimer = setTimeout(async () => {
+      holdTimer = null;
+      const started = await startVoiceRecording(target);
+      if (!started) {
+        button.classList.remove("holding", "recording");
+        clearWindowRelease();
+        return;
+      }
+      if (!pressed) {
+        await stopVoiceRecording({ cancel: true });
+        button.classList.remove("holding", "recording");
+        clearWindowRelease();
+        return;
+      }
+      button.classList.add("recording");
+    }, 260);
+  };
+
+  const finish = async () => {
+    pressed = false;
+    clearWindowRelease();
+    if (holdTimer) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+      button.classList.remove("holding");
+      return;
+    }
+    if (!voiceState.active || voiceState.target !== target) {
+      button.classList.remove("holding", "recording");
+      return;
+    }
+    button.classList.remove("holding", "recording");
+    const result = await stopVoiceRecording();
+    if (result?.audio) await sendUserVoice(target, result);
+  };
+
+  button.addEventListener("pointerdown", start);
+  button.addEventListener("pointerup", finish);
+  button.addEventListener("pointercancel", finish);
+  button.addEventListener("contextmenu", (event) => event.preventDefault());
+  button.addEventListener("dragstart", (event) => event.preventDefault());
+}
+
+function findVoiceMessage(scope, id) {
+  if (scope === "deep") return (S.homeRoom.deepChat || []).find((message) => message.id === id) || null;
+  return (S.chat.messages || []).find((message) => message.id === id) || null;
+}
+
+function stopVoicePlayback() {
+  if (!voicePlayer) return;
+  const player = voicePlayer;
+  voicePlayer = null;
+  if (player.audio) {
+    try { player.audio.pause(); } catch (error) {}
+    try { player.audio.currentTime = 0; } catch (error) {}
+  }
+  if (player.utter && window.speechSynthesis) {
+    try { window.speechSynthesis.cancel(); } catch (error) {}
+  }
+  player.bar?.classList.remove("playing");
+}
+
+function playVoiceMessage(message, bar) {
+  if (!message || !bar) return;
+  if (voicePlayer?.bar === bar) {
+    stopVoicePlayback();
+    return;
+  }
+  stopVoicePlayback();
+  const src = voiceAudioSrc(message);
+  if (src) {
+    try {
+      const audio = new Audio(src);
+      voicePlayer = { audio, bar };
+      bar.classList.add("playing");
+      audio.onended = () => {
+        bar.classList.remove("playing");
+        if (voicePlayer?.audio === audio) voicePlayer = null;
+      };
+      audio.onerror = () => {
+        bar.classList.remove("playing");
+        if (voicePlayer?.audio === audio) voicePlayer = null;
+        toast("语音无法播放");
+      };
+      audio.play().catch(() => {
+        bar.classList.remove("playing");
+        if (voicePlayer?.audio === audio) voicePlayer = null;
+        toast("语音无法播放");
+      });
+    } catch (error) {
+      toast("语音无法播放");
+    }
+    return;
+  }
+  if (message.sender === "partner" && normalizeText(message.text) && window.speechSynthesis) {
+    try {
+      const utter = new SpeechSynthesisUtterance(message.text);
+      utter.lang = "zh-CN";
+      utter.rate = 1.02;
+      voicePlayer = { utter, bar };
+      bar.classList.add("playing");
+      utter.onend = () => {
+        bar.classList.remove("playing");
+        if (voicePlayer?.utter === utter) voicePlayer = null;
+      };
+      utter.onerror = () => {
+        bar.classList.remove("playing");
+        if (voicePlayer?.utter === utter) voicePlayer = null;
+      };
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utter);
+    } catch (error) {
+      toast("语音无法播放");
+    }
+    return;
+  }
+  toast("语音已丢失");
+}
+
+function openVoiceTranscript(message) {
+  const text = normalizeText(message?.transcript || message?.text || "");
+  showSheet({
+    title: "语音",
+    body: `<div class="soft-panel" style="font-size:13px;line-height:1.8;white-space:pre-wrap">${text ? escapeHTML(text) : "没有听清"}</div>`,
+    actions: `<button class="btn ghost" data-sheet-close>关闭</button>`,
+  });
+}
+
+function bindVoiceBars(root, scope) {
+  if (!root) return;
+  $$("[data-voice-id]", root).forEach((bar) => {
+    if (bar.dataset.voiceBound) return;
+    bar.dataset.voiceBound = "1";
+    let pressTimer = null;
+    let longPressed = false;
+    const clearTimer = () => {
+      if (pressTimer) {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      }
+    };
+    bar.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      longPressed = false;
+      clearTimer();
+      pressTimer = setTimeout(() => {
+        pressTimer = null;
+        longPressed = true;
+        const message = findVoiceMessage(scope, bar.dataset.voiceId);
+        if (message) openVoiceTranscript(message);
+      }, 560);
+    });
+    bar.addEventListener("pointerup", () => {
+      clearTimer();
+      if (longPressed) {
+        longPressed = false;
+        return;
+      }
+      const message = findVoiceMessage(scope, bar.dataset.voiceId);
+      if (message) playVoiceMessage(message, bar);
+    });
+    bar.addEventListener("pointercancel", clearTimer);
+    bar.addEventListener("pointerleave", clearTimer);
+    bar.addEventListener("contextmenu", (event) => event.preventDefault());
+  });
+}
+
 function notifyPartner(message) {
   if (!S.settings.notify) return;
   if (!("Notification" in window) || Notification.permission !== "granted") return;
@@ -3268,6 +3736,7 @@ function notifyPartner(message) {
   if (message.type === "questionnaire") body = message.question;
   if (message.type === "q_answer") body = message.selected?.join("、") || "";
   if (message.type === "sticker") body = "发来一个表情包";
+  if (message.type === "voice") body = "发来一条语音";
   showSystemNotification(S.profile.partnerName || "他", body, "chat");
 }
 
@@ -3357,6 +3826,8 @@ function messageHTML(message) {
         <img src="${escapeAttr(cardImageSrc(message))}" alt="">
       </button>
     `;
+  } else if (message.type === "voice") {
+    content = voiceBarHTML(message, isMe);
   } else if (message.type === "note") {
     return `
       <div class="note-row" data-rowid="${message.id}">
@@ -3552,6 +4023,7 @@ function renderChatApp() {
           <button class="plus-btn" id="chatPlusBtn" aria-label="更多功能">${icon("plus", 19)}</button>
           <div class="input-shell">
             <textarea id="chatInput" rows="1" placeholder="说点什么…">${escapeHTML(ui.draft)}</textarea>
+            <button class="voice-btn" id="chatVoiceBtn" aria-label="按住说话">${icon("mic", 17)}</button>
           </div>
           <button class="speak-btn ${ui.typing ? "typing" : ""}" id="chatSpeakBtn" aria-label="让对方说话">${icon("speak", 20)}</button>
           <button class="send-btn ${ui.draft.trim() ? "ready" : ""}" id="chatSendBtn" aria-label="发送">${icon("send", 18)}</button>
@@ -3591,6 +4063,8 @@ function bindChatApp() {
   }
 
   sendButton?.addEventListener("click", () => sendUserText(input?.value || ""));
+  bindHoldToTalk($("#chatVoiceBtn"), "chat");
+  bindVoiceBars(list, "chat");
   $("#chatSpeakBtn")?.addEventListener("click", () => triggerPartnerReply("speak"));
   $("#chatPlusBtn")?.addEventListener("click", openPlusMenu);
   $("#chatMenuBtn")?.addEventListener("click", openChatMenu);
@@ -3640,7 +4114,12 @@ function bindChatApp() {
 
 function sendUserText(raw) {
   const text = String(raw || "").trim();
-  if (!text) return;
+  if (!text) {
+    // 语音已经发出去了，但对方要等你按下发送才回。
+    const last = S.chat.messages[S.chat.messages.length - 1];
+    if (last && last.sender === "me" && last.type === "voice") triggerPartnerReply("speak");
+    return;
+  }
   let quote = null;
   if (ui.quoteId) {
     const target = S.chat.messages.find((message) => message.id === ui.quoteId);
@@ -3723,15 +4202,25 @@ function buildCardReply(pending = {}) {
   }
 
   const messages = [];
+  const voiceChance = clamp(Number(S.settings.voiceChance) || 0, 0, 100);
+  const makeTextOrVoice = (card, text, targetQuote) => {
+    if (card.type === "text" && voiceChance > 0 && Math.random() * 100 < voiceChance) {
+      return { type: "voice", text, transcript: text, duration: voiceDurationForText(text), quote: targetQuote };
+    }
+    return { type: "text", text, quote: targetQuote };
+  };
   if (S.settings.multiSentence && chosen.length > 1) {
     const text = chosen
       .map((card) => card.text.trim().replace(/[。！？!?…\s]+$/g, ""))
       .filter(Boolean)
       .join("。") + "。";
-    messages.push({ type: "text", text, quote });
+    const canVoice = chosen.every((card) => card.type === "text") && voiceChance > 0 && Math.random() * 100 < voiceChance;
+    messages.push(canVoice
+      ? { type: "voice", text, transcript: text, duration: voiceDurationForText(text), quote }
+      : { type: "text", text, quote });
   } else {
     chosen.forEach((card, index) => {
-      messages.push({ type: "text", text: card.text, quote: index === 0 ? quote : null });
+      messages.push(makeTextOrVoice(card, card.text, index === 0 ? quote : null));
     });
   }
 
@@ -4085,6 +4574,7 @@ function openMessageActions(message) {
             if (ui.quoteId === message.id) ui.quoteId = null;
             saveState();
             refreshApp("chat");
+            cleanupMedia().catch(() => {});
           }, true);
         }, 100);
       });
@@ -4122,6 +4612,7 @@ function openChatMenu() {
             clearTimeout(ui.replyTimer);
             saveState();
             refreshApp("chat");
+            cleanupMedia().catch(() => {});
           }, true);
         }, 100);
       });
@@ -4418,7 +4909,105 @@ function groupsForScope(scope) {
     .sort((a, b) => (a.order || 0) - (b.order || 0));
 }
 
-function addCardRecord({ text, type = "text", groupId, note = "", image = "" }) {
+const RATING_META = {
+  like: { label: "喜欢", icon: "heart" },
+  keep: { label: "可以保留", icon: "check" },
+  bad: { label: "不妥", icon: "close" },
+};
+
+function normalizeRatingValue(value) {
+  return value === "like" || value === "keep" || value === "bad" ? value : "";
+}
+
+function ratingBadgeHTML(value) {
+  const key = normalizeRatingValue(value);
+  const meta = RATING_META[key];
+  if (!meta) return "";
+  return `<span class="rating-badge ${key}" title="他的喜好 · ${meta.label}" aria-label="他的喜好：${meta.label}">${icon(meta.icon, 10)}</span>`;
+}
+
+function ratingLineHTML(value) {
+  const key = normalizeRatingValue(value);
+  const meta = RATING_META[key];
+  return `<div class="rating-line"><span>他的喜好</span>${meta
+    ? `<span class="rating-line-value">${ratingBadgeHTML(key)}${meta.label}</span>`
+    : `<span class="rating-line-empty">还没有评价</span>`}</div>`;
+}
+
+function ratingDelayMs() {
+  return randInt(1800, 4600);
+}
+
+function voiceDurationForText(text) {
+  const length = String(text || "").replace(/\s+/g, "").length;
+  return clamp(Math.max(1, Math.round(length / 4.2) + randInt(0, 1)), 1, 60);
+}
+
+function queueRating(item, delay = null) {
+  if (!item) return;
+  item.ratingDueAt = Date.now() + (Number.isFinite(delay) ? Math.max(400, delay) : ratingDelayMs());
+  scheduleRatingCheck();
+}
+
+function allRatingItems() {
+  const cards = Array.isArray(S?.cards?.cards) ? S.cards.cards : [];
+  const whispers = Array.isArray(S?.homeRoom?.whispers) ? S.homeRoom.whispers : [];
+  return cards.concat(whispers);
+}
+
+function pickPartnerRating() {
+  const roll = Math.random() * 100;
+  if (roll < 45) return "like";
+  if (roll < 80) return "keep";
+  return "bad";
+}
+
+let ratingTimer = null;
+
+function scheduleRatingCheck() {
+  clearTimeout(ratingTimer);
+  ratingTimer = null;
+  const pending = allRatingItems().filter((item) => Number(item?.ratingDueAt) > 0);
+  if (!pending.length) return;
+  const nextAt = Math.min(...pending.map((item) => Number(item.ratingDueAt)));
+  const wait = Math.max(260, Math.min(60000, nextAt - Date.now()));
+  ratingTimer = setTimeout(processRatingQueue, wait);
+}
+
+function processRatingQueue() {
+  const now = Date.now();
+  let changed = false;
+  const apply = (item) => {
+    if (!item || !Number(item.ratingDueAt) || item.ratingDueAt > now) return;
+    item.rating = pickPartnerRating();
+    item.ratedAt = now;
+    item.ratingDueAt = 0;
+    changed = true;
+  };
+  allRatingItems().forEach(apply);
+  if (changed) {
+    saveState();
+    if (currentApp() === "cards") refreshApp("cards");
+    else if (currentApp() === "homeRoom" && ui.homeRoomView === "whispers") renderApp();
+  }
+  scheduleRatingCheck();
+}
+
+// 旧版本存下来的卡片和密语没有评价，第一次打开时按顺序补上，不一起跳。
+function seedUnratedRatings() {
+  const pending = allRatingItems().filter((item) => item && !item.rating && !Number(item.ratingDueAt));
+  pending.slice(0, 120).forEach((item, index) => queueRating(item, ratingDelayMs() + index * 900));
+}
+
+function requestRerating(items, message = "") {
+  const list = (items || []).filter(Boolean);
+  if (!list.length) return;
+  list.forEach((item, index) => queueRating(item, ratingDelayMs() + index * 180));
+  saveState();
+  if (message) toast(message);
+}
+
+function addCardRecord({ text, type = "text", groupId, note = "", image = "", rating = "", autoRate = true }) {
   const clean = String(text || "").trim();
   if (!clean && !image) return false;
   const requested = groupId ? S.cards.groups.find((item) => item.id === groupId) : null;
@@ -4442,6 +5031,9 @@ function addCardRecord({ text, type = "text", groupId, note = "", image = "" }) 
     image,
     mediaKey: "",
     blocked: false,
+    rating: normalizeRatingValue(rating),
+    ratedAt: 0,
+    ratingDueAt: 0,
     order: S.cards.cards.length,
     createdAt: Date.now(),
   };
@@ -4449,6 +5041,7 @@ function addCardRecord({ text, type = "text", groupId, note = "", image = "" }) 
     card.mediaKey = `sticker:${card.id}`;
   }
   S.cards.cards.push(card);
+  if (autoRate && !card.rating) queueRating(card);
   return card;
 }
 
@@ -4459,11 +5052,15 @@ function cardItemsHTML() {
 
   const scopeGroups = groupsForScope(ui.cardTab);
   const scopeGroupIds = new Set(scopeGroups.map((group) => group.id));
-  let cards = S.cards.cards.filter((card) => card.type === ui.cardTab);
-  if (ui.cardGroup === "none") {
-    cards = cards.filter((card) => !card.groupId || !scopeGroupIds.has(card.groupId));
-  } else if (ui.cardGroup !== "all") {
-    cards = cards.filter((card) => card.groupId === ui.cardGroup);
+  let cards = ui.cardBadOnly
+    ? S.cards.cards.filter((card) => card.rating === "bad")
+    : S.cards.cards.filter((card) => card.type === ui.cardTab);
+  if (!ui.cardBadOnly) {
+    if (ui.cardGroup === "none") {
+      cards = cards.filter((card) => !card.groupId || !scopeGroupIds.has(card.groupId));
+    } else if (ui.cardGroup !== "all") {
+      cards = cards.filter((card) => card.groupId === ui.cardGroup);
+    }
   }
   if (query) {
     cards = cards.filter((card) => {
@@ -4500,12 +5097,16 @@ function cardItemsHTML() {
             : `<div class="card-text ${card.type === "kaomoji" ? "kao" : ""} ${["emoji", "weather", "mood"].includes(card.type) ? "emoji" : ""}">${escapeHTML(card.text)}</div>`}
           ${card.note ? `<div class="card-note">${escapeHTML(card.note)}</div>` : ""}
           <div class="card-meta">
+            ${ui.cardBadOnly ? `<span class="card-type-tag">${CARD_TYPES[card.type] || ""}</span>` : ""}
             <span>${escapeHTML(group?.name || "无分组")}</span>
             <span>${formatShortDate(card.createdAt)}</span>
             ${card.blocked ? '<span class="blocked-mark">已屏蔽</span>' : ""}
           </div>
         </div>
-        ${ui.cardSelectMode ? "" : `<button class="card-more" data-card-more="${card.id}" aria-label="字卡操作">${icon("more", 16)}</button>`}
+        <div class="card-side">
+          ${ratingBadgeHTML(card.rating)}
+          ${ui.cardSelectMode ? "" : `<button class="card-more" data-card-more="${card.id}" aria-label="字卡操作">${icon("more", 16)}</button>`}
+        </div>
       </div>
     `;
   }).join("");
@@ -4528,10 +5129,12 @@ function renderCardApp() {
   if (!section.tabs.includes(ui.cardTab)) ui.cardTab = section.tabs[0];
   const groups = groupsForScope(ui.cardTab);
   if (ui.cardGroup !== "all" && ui.cardGroup !== "none" && !groups.some((group) => group.id === ui.cardGroup)) ui.cardGroup = "all";
+  const badCount = S.cards.cards.filter((card) => card.rating === "bad").length;
   const groupChips = [
-    `<button class="chip ${ui.cardGroup === "all" ? "active" : ""}" data-group="all">全部</button>`,
-    `<button class="chip ${ui.cardGroup === "none" ? "active" : ""}" data-group="none">无分组</button>`,
-    ...groups.map((group) => `<button class="chip ${ui.cardGroup === group.id ? "active" : ""} ${group.blocked ? "blocked" : ""}" data-group="${group.id}">${escapeHTML(group.name)}</button>`),
+    `<button class="chip soft ${ui.cardBadOnly ? "active" : ""} card-bad-filter" id="cardBadFilter">${icon("ban", 12)}不妥${badCount ? `<b>${badCount}</b>` : ""}</button>`,
+    `<button class="chip ${ui.cardGroup === "all" && !ui.cardBadOnly ? "active" : ""}" data-group="all">全部</button>`,
+    `<button class="chip ${ui.cardGroup === "none" && !ui.cardBadOnly ? "active" : ""}" data-group="none">无分组</button>`,
+    ...groups.map((group) => `<button class="chip ${ui.cardGroup === group.id && !ui.cardBadOnly ? "active" : ""} ${group.blocked ? "blocked" : ""}" data-group="${group.id}">${escapeHTML(group.name)}</button>`),
   ].join("");
 
   return `
@@ -4578,6 +5181,7 @@ function renderCardApp() {
         ${ui.cardSelectMode ? `
           <div class="bulk-bar">
             <span class="bulk-count" id="bulkCount">已选 ${ui.selectedCards.size}</span>
+            <button data-bulk="rerate">重新评价</button>
             <button data-bulk="move">移动</button>
             <button data-bulk="block">屏蔽</button>
             <button data-bulk="delete">删除</button>
@@ -4627,11 +5231,18 @@ function bindCardApp() {
     renderCardItemsOnly();
   });
 
+  $("#cardBadFilter")?.addEventListener("click", () => {
+    ui.cardBadOnly = !ui.cardBadOnly;
+    ui.selectedCards.clear();
+    refreshApp("cards");
+  });
+
   $$("[data-card-section]").forEach((button) => {
     button.addEventListener("click", () => {
       ui.cardSection = button.dataset.cardSection;
       ui.cardTab = CARD_SECTIONS[ui.cardSection].tabs[0];
       ui.cardGroup = "all";
+      ui.cardBadOnly = false;
       ui.selectedCards.clear();
       refreshApp("cards");
     });
@@ -4640,6 +5251,7 @@ function bindCardApp() {
   $$("[data-card-tab]").forEach((button) => {
     button.addEventListener("click", () => {
       ui.cardTab = button.dataset.cardTab;
+      ui.cardBadOnly = false;
       ui.selectedCards.clear();
       refreshApp("cards");
     });
@@ -4648,6 +5260,7 @@ function bindCardApp() {
   $$("[data-group]").forEach((button) => {
     button.addEventListener("click", () => {
       ui.cardGroup = button.dataset.group;
+      ui.cardBadOnly = false;
       ui.selectedCards.clear();
       refreshApp("cards");
     });
@@ -4681,6 +5294,14 @@ function bindCardApp() {
       const ids = Array.from(ui.selectedCards);
       if (!ids.length) {
         toast("先选择字卡");
+        return;
+      }
+      if (action === "rerate") {
+        const items = S.cards.cards.filter((card) => ui.selectedCards.has(card.id));
+        ui.selectedCards.clear();
+        ui.cardSelectMode = false;
+        requestRerating(items, `已让他重新评价 ${items.length} 张`);
+        refreshApp("cards");
         return;
       }
       if (action === "move") openGroupPicker("移动字卡", (groupId) => {
@@ -4864,7 +5485,9 @@ function openCardActions(card) {
   showSheet({
     title: "字卡",
     body: `${card.type === "sticker" && cardImageSrc(card) ? `<div class="card-sticker" style="margin-bottom:12px"><img src="${escapeAttr(cardImageSrc(card))}" alt=""></div>` : `<div class="soft-panel" style="font-size:13px;line-height:1.7;white-space:pre-wrap">${escapeHTML(card.text)}</div>`}
+      ${ratingLineHTML(card.rating)}
       <div class="action-list">
+        <button class="action-item" data-action="rerate">${icon("heart", 17)}让他重新评价</button>
         <button class="action-item" data-action="edit">${icon("edit", 17)}编辑</button>
         <button class="action-item" data-action="move">${icon("folder", 17)}移动到分组</button>
         ${card.groupId ? `<button class="action-item" data-action="ungroup">${icon("folder", 17)}取消分组</button>` : ""}
@@ -4874,6 +5497,10 @@ function openCardActions(card) {
         <button class="action-item danger" data-action="delete">${icon("trash", 17)}删除</button>
       </div>`,
     onMount(host) {
+      host.querySelector('[data-action="rerate"]')?.addEventListener("click", () => {
+        requestRerating([card], "他会重新看的");
+        closeSheet();
+      });
       host.querySelector('[data-action="edit"]')?.addEventListener("click", () => {
         closeSheet();
         setTimeout(() => openEditCardSheet(card), 120);
@@ -5154,6 +5781,7 @@ function cardsSnapshot(types = null) {
         note: card.note || "",
         image: cardImageSrc(card),
         blocked: !!card.blocked,
+        rating: normalizeRatingValue(card.rating),
         groupId: group ? group.id : "",
         groupName: group ? group.name : "",
       };
@@ -5226,9 +5854,20 @@ function importCardSnapshot(data) {
     if (existing) {
       if (raw.note && !existing.note) existing.note = String(raw.note).trim();
       if (typeof raw.blocked === "boolean") existing.blocked = raw.blocked;
+      const importedRating = normalizeRatingValue(raw.rating);
+      if (importedRating) { existing.rating = importedRating; existing.ratingDueAt = 0; }
       continue;
     }
-    if (addCardRecord({ text: text || `表情 ${Date.now()}-${count}`, type, groupId, note: raw.note || "", image })) count += 1;
+    const importedRating = normalizeRatingValue(raw.rating);
+    if (addCardRecord({
+      text: text || `表情 ${Date.now()}-${count}`,
+      type,
+      groupId,
+      note: raw.note || "",
+      image,
+      rating: importedRating,
+      autoRate: !importedRating,
+    })) count += 1;
   }
   return count;
 }
@@ -5362,6 +6001,7 @@ function exportWhispersJSON() {
       text: item.text,
       groupId: item.groupId || "",
       createdAt: item.createdAt || Date.now(),
+      rating: normalizeRatingValue(item.rating),
     })),
   };
   downloadFile(`密语-${dateKey()}.json`, JSON.stringify(payload, null, 2));
@@ -5429,12 +6069,18 @@ function importWhispersData(raw) {
     const key = `${groupId}::${normalizeText(text)}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    S.homeRoom.whispers.push({
+    const importedRating = normalizeRatingValue(item.rating);
+    const created = {
       id: item.id && !String(item.id).startsWith(DEFAULT_WHISPER_PREFIX) ? item.id : uid("w"),
       text,
       groupId,
       createdAt: Number(item.createdAt) || Date.now(),
-    });
+      rating: importedRating,
+      ratedAt: 0,
+      ratingDueAt: 0,
+    };
+    S.homeRoom.whispers.push(created);
+    if (!importedRating) queueRating(created);
     count += 1;
   }
   if (count) {
@@ -5496,7 +6142,9 @@ function openWhisperBatchAddSheet() {
           const key = `${groupId || ""}::${normalizeText(text)}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          S.homeRoom.whispers.push({ id: uid("w"), text, groupId, createdAt: Date.now() });
+          const created = { id: uid("w"), text, groupId, createdAt: Date.now(), rating: "", ratedAt: 0, ratingDueAt: 0 };
+          S.homeRoom.whispers.push(created);
+          queueRating(created);
           count += 1;
         }
         saveState();
@@ -7603,6 +8251,10 @@ function renderSettingsApp() {
               <div class="range-block-head"><span class="row-label">引用概率</span><span class="range-value" id="quoteChanceValue">${settings.quoteChance}%</span></div>
               <input class="range" id="quoteChanceRange" type="range" min="0" max="100" step="1" value="${settings.quoteChance}">
             </div>
+            <div class="range-block">
+              <div class="range-block-head"><span class="row-label">让他发送语音条的概率</span><span class="range-value" id="voiceChanceValue">${settings.voiceChance}%</span></div>
+              <input class="range" id="voiceChanceRange" type="range" min="0" max="100" step="1" value="${settings.voiceChance}">
+            </div>
             <div class="setting-field-row">
               <span class="row-label">输入文案</span>
               <input class="input wide" id="typingTextInput" type="text" maxlength="20" value="${escapeAttr(settings.typingText)}">
@@ -7854,8 +8506,19 @@ function bindSettingsApp() {
     });
   }
 
-  const readIgnoreRange = $("#readIgnoreChanceRange");
-  if (readIgnoreRange) {
+  const voiceRange = $("#voiceChanceRange");
+  if (voiceRange) {
+    setRangeFill(voiceRange);
+    voiceRange.addEventListener("input", () => {
+      S.settings.voiceChance = Number(voiceRange.value);
+      const label = $("#voiceChanceValue");
+      if (label) label.textContent = `${voiceRange.value}%`;
+      setRangeFill(voiceRange);
+      saveState();
+    });
+  }
+
+  const readIgnoreRange = $("#readIgnoreChanceRange");  if (readIgnoreRange) {
     setRangeFill(readIgnoreRange);
     readIgnoreRange.addEventListener("input", () => {
       S.settings.readIgnoreChance = Number(readIgnoreRange.value);
@@ -8510,8 +9173,13 @@ function collectUserData(modules = null) {
   if (has("chat")) {
     data.chat = {
       messages: (S.chat.messages || []).map((message) => {
-        if (message.type !== "sticker" || !message.mediaKey) return message;
-        return { ...message, image: cardImageSrc(message), mediaKey: undefined };
+        if (message.type === "sticker" && message.mediaKey) {
+          return { ...message, image: cardImageSrc(message), mediaKey: undefined };
+        }
+        if (message.type === "voice" && message.mediaKey) {
+          return { ...message, audio: voiceAudioSrc(message), mediaKey: undefined };
+        }
+        return message;
       }),
     };
   }
@@ -8566,7 +9234,14 @@ function collectUserData(modules = null) {
       const usedGroupIds = new Set(homeRoom.whispers.map((item) => item.groupId).filter(Boolean));
       homeRoom.whisperGroups = (S.homeRoom.whisperGroups || []).filter((group) => usedGroupIds.has(group.id));
     }
-    if (has("deepChat")) homeRoom.deepChat = S.homeRoom.deepChat;
+    if (has("deepChat")) {
+      homeRoom.deepChat = (S.homeRoom.deepChat || []).map((message) => {
+        if (message.type === "voice" && message.mediaKey) {
+          return { ...message, audio: voiceAudioSrc(message), mediaKey: undefined };
+        }
+        return message;
+      });
+    }
     data.homeRoom = homeRoom;
   }
   return data;
@@ -8731,7 +9406,7 @@ function exportAllData(modules = null) {
   const data = collectUserData(modules);
   const payload = {
     format: "mengjian-user-data",
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
     source: "梦间",
     modules: Array.isArray(modules) ? modules : dataModulesIn(data),
@@ -8783,6 +9458,7 @@ function openImportDataSheet(source) {
           ensureState();
           // 导入进来的表情包图片放进 IndexedDB，避免主状态再次被图片撑爆。
           await prepareStickerMedia();
+          seedUnratedRatings();
           saveState({ force: true });
           ui.draft = "";
           ui.quoteId = null;
@@ -10201,15 +10877,19 @@ function ensureWhisperGroup(name) {
 function renderWhisperLibrary() {
   const groups = whisperGroupsSorted();
   const groupMap = Object.fromEntries(groups.map((group) => [group.id, group]));
-  if (ui.whisperGroup !== "all" && ui.whisperGroup !== "none" && !groupMap[ui.whisperGroup]) ui.whisperGroup = "all";
+  if (ui.whisperGroup !== "all" && ui.whisperGroup !== "none" && ui.whisperGroup !== "__bad" && !groupMap[ui.whisperGroup]) ui.whisperGroup = "all";
+  const badCount = S.homeRoom.whispers.filter((item) => item.rating === "bad").length;
   let whispers = S.homeRoom.whispers.slice().sort((a, b) => b.createdAt - a.createdAt);
-  if (ui.whisperGroup === "none") {
+  if (ui.whisperGroup === "__bad") {
+    whispers = whispers.filter((item) => item.rating === "bad");
+  } else if (ui.whisperGroup === "none") {
     whispers = whispers.filter((item) => !item.groupId || !groupMap[item.groupId]);
   } else if (ui.whisperGroup !== "all") {
     whispers = whispers.filter((item) => item.groupId === ui.whisperGroup);
   }
   const chips = [
     { id: "all", name: "全部" },
+    { id: "__bad", name: `不妥${badCount ? ` ${badCount}` : ""}` },
     ...groups.map((group) => ({ id: group.id, name: group.name })),
     { id: "none", name: "未分组" },
   ];
@@ -10240,6 +10920,7 @@ function renderWhisperLibrary() {
                   ${group ? `<span class="whisper-group-tag">${escapeHTML(group.name)}</span>` : ""}
                 </div>
                 ${ui.whisperSelectMode ? "" : `
+                  ${ratingBadgeHTML(item.rating)}
                   <button class="icon-btn" data-whisper-edit="${item.id}" aria-label="编辑">${icon("edit", 15)}</button>
                   <button class="icon-btn" data-whisper-delete="${item.id}" aria-label="删除">${icon("trash", 15)}</button>
                 `}
@@ -10251,6 +10932,7 @@ function renderWhisperLibrary() {
           <div class="bulk-bar">
             <span class="bulk-count">已选 ${ui.selectedWhispers.size}</span>
             <button data-whisper-bulk="all">全选</button>
+            <button data-whisper-bulk="rate">重新评价</button>
             <button data-whisper-bulk="move">分组</button>
             <button data-whisper-bulk="delete">删除</button>
           </div>
@@ -10272,14 +10954,19 @@ function renderDeepChat() {
       </header>
       <div class="app-body deep-body">
         <div class="deep-messages" id="deepMessages">
-          ${messages.length ? messages.map((message) => `
-            <div class="deep-row ${message.sender === "me" ? "me" : "them"}">
-              <div class="deep-bubble">${escapeHTML(message.text)}</div>
-            </div>
-          `).join("") : `<div class="empty">${icon("heart", 30)}<p>${locked ? "现在先休息一会儿" : "说一点真心话吧"}</p></div>`}
+          ${messages.length ? messages.map((message) => {
+            const isMe = message.sender === "me";
+            const isVoice = message.type === "voice";
+            return `
+              <div class="deep-row ${isMe ? "me" : "them"}">
+                ${isVoice ? voiceBarHTML(message, isMe) : `<div class="deep-bubble">${escapeHTML(message.text)}</div>`}
+              </div>
+            `;
+          }).join("") : `<div class="empty">${icon("heart", 30)}<p>${locked ? "现在先休息一会儿" : "说一点真心话吧"}</p></div>`}
         </div>
         <div class="deep-composer">
           <input class="deep-input" id="deepInput" type="text" maxlength="200" value="${escapeAttr(ui.deepDraft || "")}" placeholder="${locked ? "现在不太适合深聊" : "说点什么"}" ${locked ? "disabled" : ""}>
+          <button class="deep-voice-btn" id="deepVoiceBtn" aria-label="按住说话" ${locked ? "disabled" : ""}>${icon("mic", 18)}</button>
           <button class="deep-send" id="deepSendBtn" aria-label="发送" ${locked ? "disabled" : ""}>${icon("send", 18)}</button>
         </div>
       </div>
@@ -10323,12 +11010,16 @@ function bindHomeRoomApp() {
     });
     $$("[data-whisper-row]").forEach((row) => {
       row.addEventListener("click", (event) => {
-        if (!ui.whisperSelectMode) return;
         if (event.target.closest("button")) return;
         const id = row.dataset.whisperRow;
-        if (ui.selectedWhispers.has(id)) ui.selectedWhispers.delete(id);
-        else ui.selectedWhispers.add(id);
-        renderApp();
+        if (ui.whisperSelectMode) {
+          if (ui.selectedWhispers.has(id)) ui.selectedWhispers.delete(id);
+          else ui.selectedWhispers.add(id);
+          renderApp();
+          return;
+        }
+        const item = S.homeRoom.whispers.find((entry) => entry.id === id);
+        if (item) openWhisperActions(item);
       });
     });
     $$("[data-whisper-bulk]").forEach((button) => {
@@ -10343,6 +11034,14 @@ function bindHomeRoomApp() {
         }
         if (!ui.selectedWhispers.size) {
           toast("还没有选择");
+          return;
+        }
+        if (button.dataset.whisperBulk === "rate") {
+          const items = S.homeRoom.whispers.filter((item) => ui.selectedWhispers.has(item.id));
+          ui.selectedWhispers.clear();
+          ui.whisperSelectMode = false;
+          requestRerating(items, `已让他重新评价 ${items.length} 条`);
+          renderApp();
           return;
         }
         if (button.dataset.whisperBulk === "move") {
@@ -10389,6 +11088,8 @@ function bindHomeRoomApp() {
       renderApp();
     });
     $("#deepSendBtn")?.addEventListener("click", sendDeepChat);
+    bindHoldToTalk($("#deepVoiceBtn"), "deep");
+    bindVoiceBars($("#deepMessages"), "deep");
     $("#deepInput")?.addEventListener("input", (event) => {
       ui.deepDraft = event.target.value;
     });
@@ -10691,6 +11392,42 @@ function openRoomActionSheet(action) {
   });
 }
 
+function openWhisperActions(item) {
+  showSheet({
+    title: "密语",
+    body: `
+      <div class="soft-panel" style="font-size:13px;line-height:1.7;white-space:pre-wrap">${escapeHTML(item.text)}</div>
+      ${ratingLineHTML(item.rating)}
+      <div class="action-list">
+        <button class="action-item" data-action="rerate">${icon("heart", 17)}让他重新评价</button>
+        <button class="action-item" data-action="edit">${icon("edit", 17)}编辑</button>
+        <button class="action-item danger" data-action="delete">${icon("trash", 17)}删除</button>
+      </div>
+    `,
+    onMount(host) {
+      host.querySelector('[data-action="rerate"]')?.addEventListener("click", () => {
+        requestRerating([item], "他会重新看的");
+        closeSheet();
+      });
+      host.querySelector('[data-action="edit"]')?.addEventListener("click", () => {
+        closeSheet();
+        setTimeout(() => openWhisperSheet(item), 120);
+      });
+      host.querySelector('[data-action="delete"]')?.addEventListener("click", () => {
+        closeSheet();
+        setTimeout(() => {
+          showConfirm("删除密语", "这条密语会从列表里消失。", "删除", () => {
+            S.homeRoom.whispers = S.homeRoom.whispers.filter((entry) => entry.id !== item.id);
+            ui.selectedWhispers.delete(item.id);
+            saveState();
+            renderApp();
+          }, true);
+        }, 100);
+      });
+    },
+  });
+}
+
 function openWhisperSheet(item = null) {
   const groups = whisperGroupsSorted();
   const currentGroup = item?.groupId || "";
@@ -10728,7 +11465,9 @@ function openWhisperSheet(item = null) {
           item.text = text;
           item.groupId = groupId;
         } else {
-          S.homeRoom.whispers.push({ id: uid("w"), text, groupId, createdAt: Date.now() });
+          const created = { id: uid("w"), text, groupId, createdAt: Date.now(), rating: "", ratedAt: 0, ratingDueAt: 0 };
+          S.homeRoom.whispers.push(created);
+          queueRating(created);
         }
         saveState();
         closeSheet();
@@ -10750,23 +11489,42 @@ function sendDeepChat() {
   }
   const input = $("#deepInput");
   const text = (input ? input.value : ui.deepDraft || "").trim();
-  if (!text) return;
-  S.homeRoom.deepChat.push({ id: uid("dc"), sender: "me", text, timestamp: Date.now() });
+  if (!text) {
+    // 和微信一样，语音先发出去，再按发送才等到回应。
+    const last = S.homeRoom.deepChat[S.homeRoom.deepChat.length - 1];
+    if (last && last.sender === "me" && last.type === "voice") triggerDeepPartnerReplies();
+    return;
+  }
+  S.homeRoom.deepChat.push({ id: uid("dc"), sender: "me", type: "text", text, timestamp: Date.now() });
   ui.deepDraft = "";
   saveState();
   renderApp();
   const list = $("#deepMessages");
   if (list) list.scrollTop = list.scrollHeight;
 
-  const pool = S.homeRoom.whispers || [];
+  triggerDeepPartnerReplies();
+}
+
+function triggerDeepPartnerReplies() {
+  const pool = (S.homeRoom.whispers || []).filter((item) => normalizeText(item.text));
   if (!pool.length) return;
   const min = clamp(Number(S.settings.replyCountMin) || 1, 1, 8);
   const max = clamp(Number(S.settings.replyCountMax) || 3, min, 8);
   const count = randInt(min, max);
   const replies = sample(pool, Math.min(count, pool.length));
+  const voiceChance = clamp(Number(S.settings.voiceChance) || 0, 0, 100);
   replies.forEach((whisper, index) => {
     setTimeout(() => {
-      S.homeRoom.deepChat.push({ id: uid("dc"), sender: "partner", text: whisper.text, timestamp: Date.now() });
+      const asVoice = voiceChance > 0 && Math.random() * 100 < voiceChance;
+      S.homeRoom.deepChat.push({
+        id: uid("dc"),
+        sender: "partner",
+        type: asVoice ? "voice" : "text",
+        text: whisper.text,
+        transcript: asVoice ? whisper.text : "",
+        duration: asVoice ? voiceDurationForText(whisper.text) : 0,
+        timestamp: Date.now(),
+      });
       S.homeRoom.stats.userMood = clamp(S.homeRoom.stats.userMood + 1, 0, 100);
       S.homeRoom.stats.partnerMood = clamp(S.homeRoom.stats.partnerMood + 2, 0, 100);
       saveState();
@@ -11497,6 +12255,7 @@ function catchUpTimers() {
     fireShopPartner();
   }
   processBlackboardReplies();
+  processRatingQueue();
   checkCalendarProactive();
 }
 
@@ -11554,6 +12313,8 @@ async function init() {
   schedulePatTimer();
   schedulePartnerMoments();
   scheduleShopPartner();
+  seedUnratedRatings();
+  scheduleRatingCheck();
   checkCalendarProactive();
   if (S.settings.notify) registerNotificationWorker();
 
