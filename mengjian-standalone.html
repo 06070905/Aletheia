@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#111111">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="mengjian-build" content="20261213-02">
+  <meta name="mengjian-build" content="20261208-02">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -22,19 +22,9 @@
         if (!build) return;
         var key = "mengjian.build.seen";
         var seen = localStorage.getItem(key);
-        var url = new URL(location.href);
-        // 已经带着本次构建标记加载过，资源就是新的，不再刷新，避免来回跳转。
-        if (url.searchParams.get("_u") === build) {
-          localStorage.setItem(key, build);
-          return;
-        }
         if (seen && seen !== build) {
-          var guardKey = "mengjian.build.reloadAt";
-          var last = Number(localStorage.getItem(guardKey)) || 0;
-          // 十秒内最多自动刷新一次，避免多标签或缓存互相覆盖时形成刷新循环。
-          if (Date.now() - last < 10000) return;
-          localStorage.setItem(guardKey, String(Date.now()));
           localStorage.setItem(key, build);
+          var url = new URL(location.href);
           url.searchParams.set("_u", build);
           location.replace(url.toString());
           return;
@@ -6919,143 +6909,6 @@ svg {
   opacity: 0.45;
 }
 
-.card-side {
-  flex: none;
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 1px 0;
-}
-
-.card-list.sticker-grid-list .card-side {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  z-index: 2;
-  align-self: auto;
-  padding: 0;
-  gap: 3px;
-}
-
-.card-list.sticker-grid-list .card-side .card-more {
-  position: static;
-}
-
-/* ---------- Voice bars ---------- */
-
-.voice-bar {
-  width: var(--voice-width, 120px);
-  max-width: 74vw;
-  min-height: 38px;
-  padding: 8px 11px;
-  border-radius: 15px 15px 15px 5px;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  background: var(--bubble-them);
-  border: 1px solid var(--bubble-them-line);
-  color: var(--bubble-them-ink);
-  touch-action: manipulation;
-  -webkit-user-select: none;
-  user-select: none;
-  transition: transform 0.16s var(--ease-out), opacity 0.2s;
-}
-
-.msg-row.me .voice-bar,
-.deep-row.me .voice-bar {
-  border-radius: 15px 15px 5px 15px;
-  background: var(--bubble-me);
-  border-color: var(--bubble-me-line);
-  color: var(--bubble-me-ink);
-}
-
-.voice-bar:active {
-  transform: scale(0.97);
-}
-
-.voice-bar .voice-icon {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, currentColor 10%, transparent);
-}
-
-.voice-bar .voice-icon svg {
-  width: 10px;
-  height: 10px;
-  margin-left: 1px;
-}
-
-.voice-bar .voice-waves {
-  flex: 1;
-  min-width: 34px;
-  height: 14px;
-  display: flex;
-  align-items: center;
-  gap: 2.5px;
-  overflow: hidden;
-}
-
-.voice-waves i {
-  flex: 1;
-  max-width: 3px;
-  height: 5px;
-  border-radius: 999px;
-  background: currentColor;
-  opacity: 0.55;
-  transform-origin: center;
-}
-
-.voice-waves i:nth-child(2) { height: 9px; }
-.voice-waves i:nth-child(3) { height: 13px; }
-.voice-waves i:nth-child(4) { height: 8px; }
-
-.voice-bar.playing .voice-waves i {
-  animation: voiceWave 0.9s ease-in-out infinite;
-}
-
-.voice-bar.playing .voice-waves i:nth-child(2) { animation-delay: 0.12s; }
-.voice-bar.playing .voice-waves i:nth-child(3) { animation-delay: 0.24s; }
-.voice-bar.playing .voice-waves i:nth-child(4) { animation-delay: 0.36s; }
-
-@keyframes voiceWave {
-  0%, 100% { transform: scaleY(0.5); }
-  50% { transform: scaleY(1.35); }
-}
-
-.voice-duration {
-  flex: none;
-  font-size: 10px;
-  letter-spacing: 0.02em;
-  opacity: 0.72;
-}
-
-.deep-row .voice-bar {
-  max-width: 78%;
-}
-
-.deep-voice {
-  max-width: 78%;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-}
-
-.deep-voice.me {
-  align-items: flex-end;
-}
-
-.deep-voice .voice-bar {
-  max-width: 100%;
-}
-
-
 
 
 
@@ -7294,9 +7147,6 @@ const ICON_PATHS = {
   check: '<path d="m20 6-11 11-5-5"/>',
   send: '<path d="M21 3 10.5 13.5"/><path d="m21 3-7 18-3.5-7.5L3 10l18-7Z"/>',
   speak: '<path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>',
-  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3M8 21h8"/>',
-  play: '<path d="m8 5 11 7-11 7Z"/>',
-  pause: '<path d="M9 5v14M15 5v14"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
   trash: '<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
@@ -7423,8 +7273,6 @@ const STORAGE_KEY = "mengjian.dream.phone.v1";
 const STORAGE_META_KEY = `${STORAGE_KEY}.meta`;
 const STORAGE_CORRUPT_KEY = `${STORAGE_KEY}.corrupt`;
 const CHAT_STORAGE_KEY = `${STORAGE_KEY}.chat`;
-const SESSION_UI_KEY = "mengjian.session.ui.v1";
-const SESSION_INTRO_KEY = "mengjian.session.intro.v1";
 const IDB_NAME = "mengjian-dream-phone";
 const IDB_STORE = "state";
 const IDB_MEDIA_STORE = "media";
@@ -7494,14 +7342,7 @@ let autoBackupTimer = null;
 // 在退出或后台切回时用过期快照覆盖更新的数据。
 let baseStamp = 0;
 let bootHadLocalState = false;
-let bootInteracted = false;
 const mediaCache = new Map();
-
-// 记录用户是否已经开始操作本次页面。备用存储恢复/刷新只在“页面刚打开、
-// 用户还没动过”时进行，避免用旧快照把正在进行的操作覆盖掉。
-["pointerdown", "keydown", "touchstart"].forEach((type) => {
-  document.addEventListener(type, () => { bootInteracted = true; }, { capture: true, passive: true });
-});
 
 /* ---------- Defaults ---------- */
 
@@ -7672,7 +7513,6 @@ function makeDefaultState() {
       replyCountMin: 1,
       replyCountMax: 3,
       quoteChance: 45,
-      voiceChance: 20,
       multiSentence: false,
       readIgnoreEnabled: false,
       readIgnoreChance: 35,
@@ -7837,7 +7677,7 @@ function openStateDB() {
         // 移动端首次打开 IndexedDB 可能超过等待时间。此时再补做一次备份，
         // 本地没有数据时优先尝试从备用存储恢复。
         stateDBPromise = Promise.resolve(db);
-        restoreFromIndexedDb({ respectInteraction: true })
+        restoreFromIndexedDb({ force: !bootHadLocalState })
           .then((changed) => {
             if (!changed) return;
             // 把恢复出来的数据立刻写回本地，避免下次启动时被默认数据盖过。
@@ -8045,26 +7885,6 @@ async function prepareStickerMedia() {
       changed = true;
     }
   }
-  const migrateVoice = async (message) => {
-    if (!message || message.type !== "voice") return;
-    const embedded = typeof message.audio === "string" && message.audio.startsWith("data:audio/");
-    if (!embedded) return;
-    const key = message.mediaKey || `voice:${message.id}`;
-    message.mediaKey = key;
-    const dataUrl = message.audio;
-    message.audio = "";
-    mediaCache.set(key, dataUrl);
-    const ok = await mediaPut(key, dataUrl);
-    if (!ok) {
-      message.audio = dataUrl;
-      message.mediaKey = "";
-      mediaCache.delete(key);
-    } else {
-      changed = true;
-    }
-  };
-  for (const message of S.chat?.messages || []) await migrateVoice(message);
-  for (const message of S.homeRoom?.deepChat || []) await migrateVoice(message);
   if (changed) saveState({ force: true });
   return changed;
 }
@@ -8092,9 +7912,6 @@ async function cleanupMedia() {
     if (card.mediaKey) used.add(card.mediaKey);
   }
   for (const message of S.chat?.messages || []) {
-    if (message.mediaKey) used.add(message.mediaKey);
-  }
-  for (const message of S.homeRoom?.deepChat || []) {
     if (message.mediaKey) used.add(message.mediaKey);
   }
   const records = await mediaGetAll();
@@ -8222,7 +8039,6 @@ async function restoreFromIndexedDb(options = {}) {
   if (!db) return false;
   idbRestored = true;
   const force = Boolean(options.force);
-  const allowEmpty = options.allowEmpty !== false;
   const [mainRecord, chatRecord] = await Promise.all([idbGet("main"), idbGet("chat")]);
   let changed = false;
   let idbState = null;
@@ -8243,11 +8059,7 @@ async function restoreFromIndexedDb(options = {}) {
   const chatStamp = Number(chatRecord?.savedAt) || 0;
   const chatMessages = Array.isArray(chatRecord?.messages) ? chatRecord.messages : null;
   const currentStamp = Number(S.savedAt) || 0;
-  // 只在“启动时本地确实没有数据”时才把空本地视为需要恢复。延迟补做恢复时
-  // 额外要求用户还没开始操作，避免页面用起来之后被旧快照覆盖。
-  const localEmpty = allowEmpty
-    && !bootHadLocalState
-    && (options.respectInteraction ? !bootInteracted : true);
+  const localEmpty = !bootHadLocalState;
 
   if (idbState && (force || localEmpty || idbStamp > currentStamp + 20)) {
     S = deepMerge(makeDefaultState(), idbState);
@@ -8435,10 +8247,6 @@ function ensureState() {
     if (typeof card.note !== "string") card.note = "";
     if (typeof card.image !== "string") card.image = "";
     if (typeof card.mediaKey !== "string") card.mediaKey = "";
-    // 字卡喜好评价功能已移除，清掉旧版本留下的字段。
-    delete card.rating;
-    delete card.ratedAt;
-    delete card.ratingDueAt;
   });
   S.cards.cards = S.cards.cards.filter((card) => card.type !== "itinerary");
   const retiredGroups = new Set(S.cards.groups.filter((group) => group.scope === "itinerary").map((group) => group.id));
@@ -8630,9 +8438,6 @@ function ensureState() {
     if (typeof item.text !== "string") item.text = String(item.text || "");
     if (typeof item.groupId !== "string" || !whisperGroupIds.has(item.groupId)) item.groupId = "";
     if (!Number.isFinite(item.createdAt)) item.createdAt = Date.now() - index;
-    delete item.rating;
-    delete item.ratedAt;
-    delete item.ratingDueAt;
   });
   S.homeRoom.whispers = S.homeRoom.whispers.filter((item) => item && typeof item === "object" && normalizeText(item.text));
   // 同一分组里的同一句密语只保留一条，自动去重。
@@ -8644,21 +8449,6 @@ function ensureState() {
     return true;
   });
   if (!Array.isArray(S.homeRoom.deepChat)) S.homeRoom.deepChat = [];
-  S.homeRoom.deepChat.forEach((message, index) => {
-    if (!message || typeof message !== "object") return;
-    if (!message.id) message.id = uid("dc");
-    if (message.sender !== "me") message.sender = "partner";
-    if (typeof message.text !== "string") message.text = "";
-    if (message.type !== "voice") message.type = "text";
-    if (!Number.isFinite(message.timestamp)) message.timestamp = Date.now() - index;
-    if (message.type === "voice") {
-      if (typeof message.transcript !== "string") message.transcript = message.text || "";
-      if (!Number.isFinite(message.duration)) message.duration = voiceDurationForText(message.text);
-      if (typeof message.mediaKey !== "string") message.mediaKey = "";
-      if (typeof message.audio !== "string") message.audio = "";
-    }
-  });
-  S.homeRoom.deepChat = S.homeRoom.deepChat.filter((message) => message && typeof message === "object");
   if (typeof S.homeRoom.lastDay !== "string") S.homeRoom.lastDay = "";
   if (!Number.isFinite(S.homeRoom.lastDriftAt)) S.homeRoom.lastDriftAt = 0;
 
@@ -10240,7 +10030,6 @@ function openApp(id, options = {}) {
 function backApp() {
   ui.appStack.pop();
   if (!ui.appStack.length) {
-    clearSessionUi();
     $("#appLayer")?.classList.remove("active");
     setTimeout(() => {
       const layer = $("#appLayer");
@@ -10254,46 +10043,6 @@ function backApp() {
 
 function currentApp() {
   return ui.appStack[ui.appStack.length - 1] || null;
-}
-
-// 把当前所在页面记在 sessionStorage。页面若被浏览器回收/刷新，回来时仍停在
-// 原来的应用里，而不是像“重启”一样回到桌面。
-function readSessionUi() {
-  try {
-    const raw = sessionStorage.getItem(SESSION_UI_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!isObject(parsed) || !Array.isArray(parsed.stack)) return null;
-    const stack = parsed.stack.filter((id) => typeof id === "string" && APP_MAP[id]).slice(-4);
-    if (!stack.length) return null;
-    return { stack, homeRoomView: parsed.homeRoomView };
-  } catch (error) {
-    return null;
-  }
-}
-
-function saveSessionUi() {
-  if (!ui.appStack.length) return;
-  try {
-    sessionStorage.setItem(SESSION_UI_KEY, JSON.stringify({
-      stack: ui.appStack.filter((id) => APP_MAP[id]).slice(-4),
-      homeRoomView: ui.homeRoomView,
-    }));
-  } catch (error) {}
-}
-
-function clearSessionUi() {
-  try { sessionStorage.removeItem(SESSION_UI_KEY); } catch (error) {}
-}
-
-function restoreSessionUi() {
-  const saved = readSessionUi();
-  if (!saved) return false;
-  ui.appStack = saved.stack;
-  if (["room", "deep", "whispers"].includes(saved.homeRoomView)) ui.homeRoomView = saved.homeRoomView;
-  renderApp();
-  $("#appLayer")?.classList.add("active");
-  return true;
 }
 
 function refreshApp(id) {
@@ -10329,7 +10078,6 @@ function renderApp() {
   if (backButton) backButton.addEventListener("click", backApp);
 
   bindCurrentApp(id);
-  saveSessionUi();
 }
 
 function bindCurrentApp(id) {
@@ -10537,15 +10285,6 @@ function startIntro() {
   const stars = $("#introStars");
   const line = $("#introLine");
   if (!intro) return;
-  // 同一个标签页里刷新/被浏览器回收后重开时，不再重播开屏，避免像“重启”。
-  let introSeen = false;
-  try { introSeen = sessionStorage.getItem(SESSION_INTRO_KEY) === "1"; } catch (error) {}
-  if (introSeen) {
-    intro.style.display = "none";
-    ui.introDone = true;
-    return;
-  }
-  try { sessionStorage.setItem(SESSION_INTRO_KEY, "1"); } catch (error) {}
   if (line) line.textContent = `${S.profile.partnerName || "他"} 正在靠近`;
   if (stars) {
     const fragment = document.createDocumentFragment();
@@ -10648,219 +10387,6 @@ function requestNotificationPermission() {
   return Notification.requestPermission().then((permission) => permission === "granted");
 }
 
-/* -------------------- Voice -------------------- */
-
-let voicePlayer = null;
-
-function voiceAudioSrc(message) {
-  if (!message) return "";
-  if (message.mediaKey) return mediaCache.get(message.mediaKey) || message.audio || "";
-  return typeof message.audio === "string" ? message.audio : "";
-}
-
-function voiceTranscriptText(message) {
-  return normalizeText(message?.transcript || message?.text || "");
-}
-
-function voiceQuoteText(message) {
-  const transcript = voiceTranscriptText(message);
-  if (transcript) return `[语音] ${transcript}`;
-  const duration = clamp(Number(message?.duration) || 1, 1, 60);
-  return `[语音 ${duration}″]`;
-}
-
-function voiceBarHTML(message, isMe) {
-  const duration = clamp(Number(message.duration) || 1, 1, 60);
-  const width = clamp(84 + duration * 3.1, 96, 208);
-  return `
-    <button class="voice-bar ${isMe ? "me" : "them"}" data-voice-id="${escapeAttr(message.id)}" style="--voice-width:${width}px" aria-label="语音 ${duration} 秒">
-      <span class="voice-icon">${icon("play", 11)}</span>
-      <span class="voice-waves" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-      <span class="voice-duration">${duration}″</span>
-    </button>
-  `;
-}
-
-function quoteFromMessage(message) {
-  if (!message) return null;
-  if (message.type === "voice") {
-    return { id: message.id, sender: message.sender, type: "voice", text: voiceQuoteText(message) };
-  }
-  if (message.type === "text" && normalizeText(message.text)) {
-    return { id: message.id, sender: message.sender, type: "text", text: message.text };
-  }
-  return null;
-}
-
-function takeChatQuote() {
-  if (!ui.quoteId) return null;
-  const target = S.chat.messages.find((message) => message.id === ui.quoteId);
-  const quote = quoteFromMessage(target);
-  if (!quote) ui.quoteId = null;
-  return quote;
-}
-
-function findVoiceMessage(scope, id) {
-  if (scope === "deep") return (S.homeRoom.deepChat || []).find((message) => message.id === id) || null;
-  return (S.chat.messages || []).find((message) => message.id === id) || null;
-}
-
-function stopVoicePlayback() {
-  if (!voicePlayer) return;
-  const player = voicePlayer;
-  voicePlayer = null;
-  if (player.audio) {
-    try { player.audio.pause(); } catch (error) {}
-    try { player.audio.currentTime = 0; } catch (error) {}
-  }
-  if (player.utter && window.speechSynthesis) {
-    try { window.speechSynthesis.cancel(); } catch (error) {}
-  }
-  player.bar?.classList.remove("playing");
-}
-
-function playVoiceMessage(message, bar) {
-  if (!message || !bar) return;
-  if (voicePlayer?.bar === bar) {
-    stopVoicePlayback();
-    return;
-  }
-  stopVoicePlayback();
-  const src = voiceAudioSrc(message);
-  if (src) {
-    try {
-      const audio = new Audio(src);
-      voicePlayer = { audio, bar };
-      bar.classList.add("playing");
-      audio.onended = () => {
-        bar.classList.remove("playing");
-        if (voicePlayer?.audio === audio) voicePlayer = null;
-      };
-      audio.onerror = () => {
-        bar.classList.remove("playing");
-        if (voicePlayer?.audio === audio) voicePlayer = null;
-        toast("语音无法播放");
-      };
-      audio.play().catch(() => {
-        bar.classList.remove("playing");
-        if (voicePlayer?.audio === audio) voicePlayer = null;
-        toast("语音无法播放");
-      });
-    } catch (error) {
-      toast("语音无法播放");
-    }
-    return;
-  }
-  if (message.sender === "partner" && normalizeText(message.text) && window.speechSynthesis) {
-    try {
-      const utter = new SpeechSynthesisUtterance(message.text);
-      utter.lang = "zh-CN";
-      utter.rate = 1.02;
-      voicePlayer = { utter, bar };
-      bar.classList.add("playing");
-      utter.onend = () => {
-        bar.classList.remove("playing");
-        if (voicePlayer?.utter === utter) voicePlayer = null;
-      };
-      utter.onerror = () => {
-        bar.classList.remove("playing");
-        if (voicePlayer?.utter === utter) voicePlayer = null;
-      };
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(utter);
-    } catch (error) {
-      toast("语音无法播放");
-    }
-    return;
-  }
-  toast("语音已丢失");
-}
-
-function refreshVoiceScope(scope) {
-  if (scope === "deep") {
-    if (currentApp() !== "homeRoom" || ui.homeRoomView !== "deep") return;
-    const before = $("#deepMessages");
-    const atBottom = before ? before.scrollHeight - before.scrollTop - before.clientHeight < 90 : true;
-    const top = before?.scrollTop || 0;
-    renderApp();
-    requestAnimationFrame(() => {
-      const next = $("#deepMessages");
-      if (next) next.scrollTop = atBottom ? next.scrollHeight : top;
-    });
-    return;
-  }
-  const before = $("#messageList");
-  const atBottom = before ? before.scrollHeight - before.scrollTop - before.clientHeight < 90 : true;
-  const top = before?.scrollTop || 0;
-  refreshApp("chat");
-  requestAnimationFrame(() => {
-    const next = $("#messageList");
-    if (next) next.scrollTop = atBottom ? next.scrollHeight : top;
-  });
-}
-
-function bindVoiceBars(root, scope) {
-  if (!root) return;
-  $$("[data-voice-id]", root).forEach((bar) => {
-    if (bar.dataset.voiceBound) return;
-    bar.dataset.voiceBound = "1";
-    let pressTimer = null;
-    let longPressed = false;
-    let moved = false;
-    let pointerId = null;
-    let startX = 0;
-    let startY = 0;
-    const clearTimer = () => {
-      if (pressTimer) {
-        clearTimeout(pressTimer);
-        pressTimer = null;
-      }
-    };
-    bar.addEventListener("pointerdown", (event) => {
-      if (event.pointerType === "mouse" && event.button !== 0) return;
-      longPressed = false;
-      moved = false;
-      pointerId = event.pointerId;
-      startX = event.clientX;
-      startY = event.clientY;
-      clearTimer();
-      pressTimer = setTimeout(() => {
-        pressTimer = null;
-        longPressed = true;
-        const message = findVoiceMessage(scope, bar.dataset.voiceId);
-        if (message) openMessageActions(message, scope);
-      }, 520);
-    });
-    bar.addEventListener("pointermove", (event) => {
-      if (event.pointerId !== pointerId) return;
-      if (Math.abs(event.clientX - startX) > 10 || Math.abs(event.clientY - startY) > 10) {
-        moved = true;
-        clearTimer();
-      }
-    });
-    bar.addEventListener("pointerup", () => {
-      clearTimer();
-      pointerId = null;
-      if (longPressed) {
-        longPressed = false;
-        return;
-      }
-      if (moved) {
-        moved = false;
-        return;
-      }
-      const message = findVoiceMessage(scope, bar.dataset.voiceId);
-      if (message) playVoiceMessage(message, bar);
-    });
-    bar.addEventListener("pointercancel", () => {
-      pointerId = null;
-      clearTimer();
-    });
-    bar.addEventListener("pointerleave", clearTimer);
-    bar.addEventListener("contextmenu", (event) => event.preventDefault());
-  });
-}
-
 function notifyPartner(message) {
   if (!S.settings.notify) return;
   if (!("Notification" in window) || Notification.permission !== "granted") return;
@@ -10870,7 +10396,6 @@ function notifyPartner(message) {
   if (message.type === "questionnaire") body = message.question;
   if (message.type === "q_answer") body = message.selected?.join("、") || "";
   if (message.type === "sticker") body = "发来一个表情包";
-  if (message.type === "voice") body = "发来一条语音";
   showSystemNotification(S.profile.partnerName || "他", body, "chat");
 }
 
@@ -10960,8 +10485,6 @@ function messageHTML(message) {
         <img src="${escapeAttr(cardImageSrc(message))}" alt="">
       </button>
     `;
-  } else if (message.type === "voice") {
-    content = voiceBarHTML(message, isMe);
   } else if (message.type === "note") {
     return `
       <div class="note-row" data-rowid="${message.id}">
@@ -11077,11 +10600,10 @@ function composerQuoteHTML() {
     ui.quoteId = null;
     return "";
   }
-  const label = message.type === "voice" ? voiceQuoteText(message) : message.text;
   return `
     <div class="composer-quote">
       ${icon("quote", 12)}
-      <span>${escapeHTML(message.sender === "me" ? label : `${S.profile.partnerName || "他"}：${label}`)}</span>
+      <span>${escapeHTML(message.sender === "me" ? message.text : `${S.profile.partnerName || "他"}：${message.text}`)}</span>
       <button id="clearQuote" aria-label="取消引用">${icon("close", 12)}</button>
     </div>
   `;
@@ -11154,7 +10676,7 @@ function renderChatApp() {
 
       <div class="composer-wrap">
         ${composerQuoteHTML()}
-        <div class="composer" id="chatComposer">
+        <div class="composer">
           <button class="plus-btn" id="chatPlusBtn" aria-label="更多功能">${icon("plus", 19)}</button>
           <div class="input-shell">
             <textarea id="chatInput" rows="1" placeholder="说点什么…">${escapeHTML(ui.draft)}</textarea>
@@ -11197,7 +10719,6 @@ function bindChatApp() {
   }
 
   sendButton?.addEventListener("click", () => sendUserText(input?.value || ""));
-  bindVoiceBars(list, "chat");
   $("#chatSpeakBtn")?.addEventListener("click", () => triggerPartnerReply("speak"));
   $("#chatPlusBtn")?.addEventListener("click", openPlusMenu);
   $("#chatMenuBtn")?.addEventListener("click", openChatMenu);
@@ -11248,7 +10769,13 @@ function bindChatApp() {
 function sendUserText(raw) {
   const text = String(raw || "").trim();
   if (!text) return;
-  const quote = takeChatQuote();
+  let quote = null;
+  if (ui.quoteId) {
+    const target = S.chat.messages.find((message) => message.id === ui.quoteId);
+    if (target && target.type === "text") {
+      quote = { id: target.id, sender: target.sender, text: target.text };
+    }
+  }
   S.chat.messages.push({
     id: uid("m"),
     sender: "me",
@@ -11324,25 +10851,15 @@ function buildCardReply(pending = {}) {
   }
 
   const messages = [];
-  const voiceChance = clamp(Number(S.settings.voiceChance) || 0, 0, 100);
-  const makeTextOrVoice = (card, text, targetQuote) => {
-    if (card.type === "text" && voiceChance > 0 && Math.random() * 100 < voiceChance) {
-      return { type: "voice", text, transcript: text, duration: voiceDurationForText(text), quote: targetQuote };
-    }
-    return { type: "text", text, quote: targetQuote };
-  };
   if (S.settings.multiSentence && chosen.length > 1) {
     const text = chosen
       .map((card) => card.text.trim().replace(/[。！？!?…\s]+$/g, ""))
       .filter(Boolean)
       .join("。") + "。";
-    const canVoice = chosen.every((card) => card.type === "text") && voiceChance > 0 && Math.random() * 100 < voiceChance;
-    messages.push(canVoice
-      ? { type: "voice", text, transcript: text, duration: voiceDurationForText(text), quote }
-      : { type: "text", text, quote });
+    messages.push({ type: "text", text, quote });
   } else {
     chosen.forEach((card, index) => {
-      messages.push(makeTextOrVoice(card, card.text, index === 0 ? quote : null));
+      messages.push({ type: "text", text: card.text, quote: index === 0 ? quote : null });
     });
   }
 
@@ -11640,24 +11157,20 @@ function openGiftMessage(messageId) {
   });
 }
 
-function openMessageActions(message, scope = "chat") {
+function openMessageActions(message) {
   const time = formatFullTime(message.timestamp);
   const actions = [];
-  const isVoice = message.type === "voice";
-
-  if (scope === "chat" && (message.type === "text" || isVoice)) {
+  if (message.type === "text") {
     actions.push(`<button class="action-item" data-action="quote">${icon("quote", 17)}引用回复</button>`);
-    if (message.type === "text" && message.sender === "me") {
+    if (message.sender === "me") {
       actions.push(`<button class="action-item" data-action="card">${icon("cards", 17)}加入字卡库</button>`);
     }
   }
-  const memoryText = isVoice ? voiceQuoteText(message) : message.text;
-  if (scope === "chat" && normalizeText(memoryText)) {
+  if (normalizeText(message.text)) {
     const saved = memoryExists("chat", message.id, "me");
     actions.push(`<button class="action-item" data-action="memory">${icon("album", 17)}${saved ? "取消收藏" : "收藏到回忆"}</button>`);
   }
-  const deleteLabel = message.sender === "me" ? "撤回消息" : "删除消息";
-  actions.push(`<button class="action-item danger" data-action="delete">${icon("trash", 17)}${deleteLabel}</button>`);
+  actions.push(`<button class="action-item danger" data-action="delete">${icon("trash", 17)}删除消息</button>`);
 
   showSheet({
     title: "消息",
@@ -11683,7 +11196,7 @@ function openMessageActions(message, scope = "chat") {
         closeSheet();
         setTimeout(() => {
           const saved = toggleMemory("chat", message.id, {
-            content: memoryText,
+            content: message.text,
             author: message.sender,
             type: message.type,
             createdAt: message.timestamp,
@@ -11695,19 +11208,11 @@ function openMessageActions(message, scope = "chat") {
       host.querySelector('[data-action="delete"]')?.addEventListener("click", () => {
         closeSheet();
         setTimeout(() => {
-          showConfirm(deleteLabel, "这条消息会从对话里消失。", "确定", () => {
-            if (message.type === "voice") stopVoicePlayback();
-            if (scope === "deep") {
-              S.homeRoom.deepChat = (S.homeRoom.deepChat || []).filter((item) => item.id !== message.id);
-              saveState();
-              refreshVoiceScope("deep");
-            } else {
-              S.chat.messages = S.chat.messages.filter((item) => item.id !== message.id);
-              if (ui.quoteId === message.id) ui.quoteId = null;
-              saveState();
-              refreshApp("chat");
-            }
-            cleanupMedia().catch(() => {});
+          showConfirm("删除消息", "这条消息会从对话里消失。", "删除", () => {
+            S.chat.messages = S.chat.messages.filter((item) => item.id !== message.id);
+            if (ui.quoteId === message.id) ui.quoteId = null;
+            saveState();
+            refreshApp("chat");
           }, true);
         }, 100);
       });
@@ -11745,7 +11250,6 @@ function openChatMenu() {
             clearTimeout(ui.replyTimer);
             saveState();
             refreshApp("chat");
-            cleanupMedia().catch(() => {});
           }, true);
         }, 100);
       });
@@ -12042,11 +11546,6 @@ function groupsForScope(scope) {
     .sort((a, b) => (a.order || 0) - (b.order || 0));
 }
 
-function voiceDurationForText(text) {
-  const length = String(text || "").replace(/\s+/g, "").length;
-  return clamp(Math.max(1, Math.round(length / 4.2) + randInt(0, 1)), 1, 60);
-}
-
 function addCardRecord({ text, type = "text", groupId, note = "", image = "" }) {
   const clean = String(text || "").trim();
   if (!clean && !image) return false;
@@ -12134,9 +11633,7 @@ function cardItemsHTML() {
             ${card.blocked ? '<span class="blocked-mark">已屏蔽</span>' : ""}
           </div>
         </div>
-        <div class="card-side">
-          ${ui.cardSelectMode ? "" : `<button class="card-more" data-card-more="${card.id}" aria-label="字卡操作">${icon("more", 16)}</button>`}
-        </div>
+        ${ui.cardSelectMode ? "" : `<button class="card-more" data-card-more="${card.id}" aria-label="字卡操作">${icon("more", 16)}</button>`}
       </div>
     `;
   }).join("");
@@ -12859,13 +12356,7 @@ function importCardSnapshot(data) {
       if (typeof raw.blocked === "boolean") existing.blocked = raw.blocked;
       continue;
     }
-    if (addCardRecord({
-      text: text || `表情 ${Date.now()}-${count}`,
-      type,
-      groupId,
-      note: raw.note || "",
-      image,
-    })) count += 1;
+    if (addCardRecord({ text: text || `表情 ${Date.now()}-${count}`, type, groupId, note: raw.note || "", image })) count += 1;
   }
   return count;
 }
@@ -13066,13 +12557,12 @@ function importWhispersData(raw) {
     const key = `${groupId}::${normalizeText(text)}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const created = {
+    S.homeRoom.whispers.push({
       id: item.id && !String(item.id).startsWith(DEFAULT_WHISPER_PREFIX) ? item.id : uid("w"),
       text,
       groupId,
       createdAt: Number(item.createdAt) || Date.now(),
-    };
-    S.homeRoom.whispers.push(created);
+    });
     count += 1;
   }
   if (count) {
@@ -13134,8 +12624,7 @@ function openWhisperBatchAddSheet() {
           const key = `${groupId || ""}::${normalizeText(text)}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          const created = { id: uid("w"), text, groupId, createdAt: Date.now() };
-          S.homeRoom.whispers.push(created);
+          S.homeRoom.whispers.push({ id: uid("w"), text, groupId, createdAt: Date.now() });
           count += 1;
         }
         saveState();
@@ -15242,10 +14731,6 @@ function renderSettingsApp() {
               <div class="range-block-head"><span class="row-label">引用概率</span><span class="range-value" id="quoteChanceValue">${settings.quoteChance}%</span></div>
               <input class="range" id="quoteChanceRange" type="range" min="0" max="100" step="1" value="${settings.quoteChance}">
             </div>
-            <div class="range-block">
-              <div class="range-block-head"><span class="row-label">让他发送语音条的概率</span><span class="range-value" id="voiceChanceValue">${settings.voiceChance}%</span></div>
-              <input class="range" id="voiceChanceRange" type="range" min="0" max="100" step="1" value="${settings.voiceChance}">
-            </div>
             <div class="setting-field-row">
               <span class="row-label">输入文案</span>
               <input class="input wide" id="typingTextInput" type="text" maxlength="20" value="${escapeAttr(settings.typingText)}">
@@ -15497,19 +14982,8 @@ function bindSettingsApp() {
     });
   }
 
-  const voiceRange = $("#voiceChanceRange");
-  if (voiceRange) {
-    setRangeFill(voiceRange);
-    voiceRange.addEventListener("input", () => {
-      S.settings.voiceChance = Number(voiceRange.value);
-      const label = $("#voiceChanceValue");
-      if (label) label.textContent = `${voiceRange.value}%`;
-      setRangeFill(voiceRange);
-      saveState();
-    });
-  }
-
-  const readIgnoreRange = $("#readIgnoreChanceRange");  if (readIgnoreRange) {
+  const readIgnoreRange = $("#readIgnoreChanceRange");
+  if (readIgnoreRange) {
     setRangeFill(readIgnoreRange);
     readIgnoreRange.addEventListener("input", () => {
       S.settings.readIgnoreChance = Number(readIgnoreRange.value);
@@ -16164,13 +15638,8 @@ function collectUserData(modules = null) {
   if (has("chat")) {
     data.chat = {
       messages: (S.chat.messages || []).map((message) => {
-        if (message.type === "sticker" && message.mediaKey) {
-          return { ...message, image: cardImageSrc(message), mediaKey: undefined };
-        }
-        if (message.type === "voice" && message.mediaKey) {
-          return { ...message, audio: voiceAudioSrc(message), mediaKey: undefined };
-        }
-        return message;
+        if (message.type !== "sticker" || !message.mediaKey) return message;
+        return { ...message, image: cardImageSrc(message), mediaKey: undefined };
       }),
     };
   }
@@ -16225,14 +15694,7 @@ function collectUserData(modules = null) {
       const usedGroupIds = new Set(homeRoom.whispers.map((item) => item.groupId).filter(Boolean));
       homeRoom.whisperGroups = (S.homeRoom.whisperGroups || []).filter((group) => usedGroupIds.has(group.id));
     }
-    if (has("deepChat")) {
-      homeRoom.deepChat = (S.homeRoom.deepChat || []).map((message) => {
-        if (message.type === "voice" && message.mediaKey) {
-          return { ...message, audio: voiceAudioSrc(message), mediaKey: undefined };
-        }
-        return message;
-      });
-    }
+    if (has("deepChat")) homeRoom.deepChat = S.homeRoom.deepChat;
     data.homeRoom = homeRoom;
   }
   return data;
@@ -16397,7 +15859,7 @@ function exportAllData(modules = null) {
   const data = collectUserData(modules);
   const payload = {
     format: "mengjian-user-data",
-    version: 4,
+    version: 3,
     exportedAt: new Date().toISOString(),
     source: "梦间",
     modules: Array.isArray(modules) ? modules : dataModulesIn(data),
@@ -16502,7 +15964,6 @@ function resetAllData() {
     ui.appStack = [];
     ui.draft = "";
     ui.quoteId = null;
-    clearSessionUi();
     $("#appLayer")?.classList.remove("active");
     const layer = $("#appLayer");
     if (layer) layer.innerHTML = "";
@@ -17939,19 +17400,13 @@ function renderDeepChat() {
       </header>
       <div class="app-body deep-body">
         <div class="deep-messages" id="deepMessages">
-          ${messages.length ? messages.map((message) => {
-            const isMe = message.sender === "me";
-            const isVoice = message.type === "voice";
-            return `
-              <div class="deep-row ${isMe ? "me" : "them"}">
-                ${isVoice
-                  ? `<div class="deep-voice ${isMe ? "me" : "them"}">${voiceBarHTML(message, isMe)}</div>`
-                  : `<div class="deep-bubble">${escapeHTML(message.text)}</div>`}
-              </div>
-            `;
-          }).join("") : `<div class="empty">${icon("heart", 30)}<p>${locked ? "现在先休息一会儿" : "说一点真心话吧"}</p></div>`}
+          ${messages.length ? messages.map((message) => `
+            <div class="deep-row ${message.sender === "me" ? "me" : "them"}">
+              <div class="deep-bubble">${escapeHTML(message.text)}</div>
+            </div>
+          `).join("") : `<div class="empty">${icon("heart", 30)}<p>${locked ? "现在先休息一会儿" : "说一点真心话吧"}</p></div>`}
         </div>
-        <div class="deep-composer" id="deepComposer">
+        <div class="deep-composer">
           <input class="deep-input" id="deepInput" type="text" maxlength="200" value="${escapeAttr(ui.deepDraft || "")}" placeholder="${locked ? "现在不太适合深聊" : "说点什么"}" ${locked ? "disabled" : ""}>
           <button class="deep-send" id="deepSendBtn" aria-label="发送" ${locked ? "disabled" : ""}>${icon("send", 18)}</button>
         </div>
@@ -17996,16 +17451,12 @@ function bindHomeRoomApp() {
     });
     $$("[data-whisper-row]").forEach((row) => {
       row.addEventListener("click", (event) => {
+        if (!ui.whisperSelectMode) return;
         if (event.target.closest("button")) return;
         const id = row.dataset.whisperRow;
-        if (ui.whisperSelectMode) {
-          if (ui.selectedWhispers.has(id)) ui.selectedWhispers.delete(id);
-          else ui.selectedWhispers.add(id);
-          renderApp();
-          return;
-        }
-        const item = S.homeRoom.whispers.find((entry) => entry.id === id);
-        if (item) openWhisperActions(item);
+        if (ui.selectedWhispers.has(id)) ui.selectedWhispers.delete(id);
+        else ui.selectedWhispers.add(id);
+        renderApp();
       });
     });
     $$("[data-whisper-bulk]").forEach((button) => {
@@ -18066,7 +17517,6 @@ function bindHomeRoomApp() {
       renderApp();
     });
     $("#deepSendBtn")?.addEventListener("click", sendDeepChat);
-    bindVoiceBars($("#deepMessages"), "deep");
     $("#deepInput")?.addEventListener("input", (event) => {
       ui.deepDraft = event.target.value;
     });
@@ -18369,36 +17819,6 @@ function openRoomActionSheet(action) {
   });
 }
 
-function openWhisperActions(item) {
-  showSheet({
-    title: "密语",
-    body: `
-      <div class="soft-panel" style="font-size:13px;line-height:1.7;white-space:pre-wrap">${escapeHTML(item.text)}</div>
-      <div class="action-list">
-        <button class="action-item" data-action="edit">${icon("edit", 17)}编辑</button>
-        <button class="action-item danger" data-action="delete">${icon("trash", 17)}删除</button>
-      </div>
-    `,
-    onMount(host) {
-      host.querySelector('[data-action="edit"]')?.addEventListener("click", () => {
-        closeSheet();
-        setTimeout(() => openWhisperSheet(item), 120);
-      });
-      host.querySelector('[data-action="delete"]')?.addEventListener("click", () => {
-        closeSheet();
-        setTimeout(() => {
-          showConfirm("删除密语", "这条密语会从列表里消失。", "删除", () => {
-            S.homeRoom.whispers = S.homeRoom.whispers.filter((entry) => entry.id !== item.id);
-            ui.selectedWhispers.delete(item.id);
-            saveState();
-            renderApp();
-          }, true);
-        }, 100);
-      });
-    },
-  });
-}
-
 function openWhisperSheet(item = null) {
   const groups = whisperGroupsSorted();
   const currentGroup = item?.groupId || "";
@@ -18436,8 +17856,7 @@ function openWhisperSheet(item = null) {
           item.text = text;
           item.groupId = groupId;
         } else {
-          const created = { id: uid("w"), text, groupId, createdAt: Date.now() };
-          S.homeRoom.whispers.push(created);
+          S.homeRoom.whispers.push({ id: uid("w"), text, groupId, createdAt: Date.now() });
         }
         saveState();
         closeSheet();
@@ -18460,36 +17879,22 @@ function sendDeepChat() {
   const input = $("#deepInput");
   const text = (input ? input.value : ui.deepDraft || "").trim();
   if (!text) return;
-  S.homeRoom.deepChat.push({ id: uid("dc"), sender: "me", type: "text", text, timestamp: Date.now() });
+  S.homeRoom.deepChat.push({ id: uid("dc"), sender: "me", text, timestamp: Date.now() });
   ui.deepDraft = "";
   saveState();
   renderApp();
   const list = $("#deepMessages");
   if (list) list.scrollTop = list.scrollHeight;
 
-  triggerDeepPartnerReplies();
-}
-
-function triggerDeepPartnerReplies() {
-  const pool = (S.homeRoom.whispers || []).filter((item) => normalizeText(item.text));
+  const pool = S.homeRoom.whispers || [];
   if (!pool.length) return;
   const min = clamp(Number(S.settings.replyCountMin) || 1, 1, 8);
   const max = clamp(Number(S.settings.replyCountMax) || 3, min, 8);
   const count = randInt(min, max);
   const replies = sample(pool, Math.min(count, pool.length));
-  const voiceChance = clamp(Number(S.settings.voiceChance) || 0, 0, 100);
   replies.forEach((whisper, index) => {
     setTimeout(() => {
-      const asVoice = voiceChance > 0 && Math.random() * 100 < voiceChance;
-      S.homeRoom.deepChat.push({
-        id: uid("dc"),
-        sender: "partner",
-        type: asVoice ? "voice" : "text",
-        text: whisper.text,
-        transcript: asVoice ? whisper.text : "",
-        duration: asVoice ? voiceDurationForText(whisper.text) : 0,
-        timestamp: Date.now(),
-      });
+      S.homeRoom.deepChat.push({ id: uid("dc"), sender: "partner", text: whisper.text, timestamp: Date.now() });
       S.homeRoom.stats.userMood = clamp(S.homeRoom.stats.userMood + 1, 0, 100);
       S.homeRoom.stats.partnerMood = clamp(S.homeRoom.stats.partnerMood + 2, 0, 100);
       saveState();
@@ -19236,7 +18641,6 @@ async function init() {
   bindHomeEvents();
   startIntro();
   saveState();
-  restoreSessionUi();
 
   // 本地数据损坏时只提示一次异常；正常自动恢复保持静默，不弹提示。
   if (loadStateError) {

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#111111">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="mengjian-build" content="20261213-02">
+  <meta name="mengjian-build" content="20261208-02">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -22,19 +22,9 @@
         if (!build) return;
         var key = "mengjian.build.seen";
         var seen = localStorage.getItem(key);
-        var url = new URL(location.href);
-        // 已经带着本次构建标记加载过，资源就是新的，不再刷新，避免来回跳转。
-        if (url.searchParams.get("_u") === build) {
-          localStorage.setItem(key, build);
-          return;
-        }
         if (seen && seen !== build) {
-          var guardKey = "mengjian.build.reloadAt";
-          var last = Number(localStorage.getItem(guardKey)) || 0;
-          // 十秒内最多自动刷新一次，避免多标签或缓存互相覆盖时形成刷新循环。
-          if (Date.now() - last < 10000) return;
-          localStorage.setItem(guardKey, String(Date.now()));
           localStorage.setItem(key, build);
+          var url = new URL(location.href);
           url.searchParams.set("_u", build);
           location.replace(url.toString());
           return;
@@ -43,7 +33,7 @@
       } catch (error) {}
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=20261213-02">
+  <link rel="stylesheet" href="style.css?v=20261208-02">
 </head>
 <body>
   <div class="stage">
@@ -96,7 +86,7 @@
   </div>
 
   <input type="file" id="globalFile" hidden>
-  <script src="notify-plugin.js?v=20261213-02"></script>
-  <script src="app.js?v=20261213-02"></script>
+  <script src="notify-plugin.js?v=20261208-02"></script>
+  <script src="app.js?v=20261208-02"></script>
 </body>
 </html>
