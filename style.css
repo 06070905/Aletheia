@@ -808,6 +808,10 @@ svg {
   flex-direction: column;
   background: var(--bg);
   color: var(--ink);
+}
+
+/* 只在真正打开应用时播放入场动画；应用内刷新不应重新“启动”一次。 */
+.app.app-enter {
   animation: appIn 0.46s var(--ease-out);
 }
 
@@ -1670,6 +1674,10 @@ svg {
   display: flex;
   align-items: flex-end;
   gap: 7px;
+}
+
+/* 只有新追加的消息才淡入，整段聊天重绘时旧消息保持静止。 */
+.msg-row.msg-enter {
   animation: msgIn 0.35s var(--ease-out);
 }
 

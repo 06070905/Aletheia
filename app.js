@@ -2942,9 +2942,15 @@ function renderApp() {
     appearance: renderAppearanceApp,
   };
 
+  const previous = layer.querySelector(".app");
+  const previousId = previous?.dataset.app || null;
   layer.innerHTML = renderers[id] ? renderers[id]() : "";
   const app = layer.querySelector(".app");
-  if (app) app.dataset.app = id;
+  if (app) {
+    app.dataset.app = id;
+    // 同一个应用内的刷新（新消息、状态切换等）不再播放入场动画。
+    if (!previous || previousId !== id) app.classList.add("app-enter");
+  }
 
   const backButton = layer.querySelector("[data-back]");
   if (backButton) backButton.addEventListener("click", backApp);
@@ -3395,11 +3401,7 @@ function messageHTML(message) {
     content = `<div class="bubble" data-msgid="${message.id}">${quoteHTML(message.quote)}<span class="bubble-text">${escapeHTML(message.text)}</span>${isMe ? "" : meterHTML(message)}</div>`;
   }
 
-  const metaParts = [];
-  if (S.appearance.showTimestamps && message.timestamp) metaParts.push(`<span>${formatTime(message.timestamp)}</span>`);
-  const readMark = renderReadMark(message);
-  if (readMark) metaParts.push(readMark);
-  const meta = metaParts.length ? `<div class="msg-meta">${metaParts.join("")}</div>` : "";
+  const meta = chatMetaHTML(message);
 
   return `
     <div class="msg-row ${isMe ? "me" : "them"}" data-rowid="${message.id}">
@@ -3407,6 +3409,26 @@ function messageHTML(message) {
       <div class="msg-stack">
         ${content}
         ${meta}
+      </div>
+    </div>
+  `;
+}
+
+function chatMetaHTML(message) {
+  const parts = [];
+  if (S.appearance.showTimestamps && message.timestamp) parts.push(`<span>${formatTime(message.timestamp)}</span>`);
+  const readMark = renderReadMark(message);
+  if (readMark) parts.push(readMark);
+  return parts.length ? `<div class="msg-meta">${parts.join("")}</div>` : "";
+}
+
+function typingRowHTML() {
+  return `
+    <div class="typing-row">
+      ${S.appearance.showPartnerAvatar ? `<div class="msg-avatar">${avatarHTML("partner", "sm")}</div>` : ""}
+      <div class="typing-bubble">
+        <span>${escapeHTML(S.settings.typingText || "正在输入…")}</span>
+        <span class="typing-dots"><i></i><i></i><i></i></span>
       </div>
     </div>
   `;
@@ -3423,17 +3445,7 @@ function messagesHTML() {
     }
     list.push(messageHTML(message));
   }
-  if (ui.typing) {
-    list.push(`
-      <div class="typing-row">
-        ${S.appearance.showPartnerAvatar ? `<div class="msg-avatar">${avatarHTML("partner", "sm")}</div>` : ""}
-        <div class="typing-bubble">
-          <span>${escapeHTML(S.settings.typingText || "正在输入…")}</span>
-          <span class="typing-dots"><i></i><i></i><i></i></span>
-        </div>
-      </div>
-    `);
-  }
+  if (ui.typing) list.push(typingRowHTML());
   return list.join("");
 }
 
@@ -3514,7 +3526,91 @@ function partnerStatusLineHTML() {
 
 function refreshChatStatusLine() {
   const line = $("#chatStatusLine");
-  if (line) line.innerHTML = partnerStatusLineHTML();
+  if (line) line.innerHTML = ui.typing
+    ? escapeHTML(S.settings.typingText || "正在输入…")
+    : partnerStatusLineHTML();
+}
+
+function chatListNearBottom() {
+  const list = $("#messageList");
+  if (!list) return true;
+  return list.scrollHeight - list.scrollTop - list.clientHeight < 140;
+}
+
+function syncChatTypingRow() {
+  const list = $("#messageList");
+  if (!list) return;
+  const existing = list.querySelector(".typing-row");
+  if (ui.typing && !existing) {
+    const holder = document.createElement("div");
+    holder.innerHTML = typingRowHTML().trim();
+    if (holder.firstElementChild) list.appendChild(holder.firstElementChild);
+  } else if (!ui.typing && existing) {
+    existing.remove();
+  }
+}
+
+function refreshChatReadMarks() {
+  const list = $("#messageList");
+  if (!list) return;
+  for (const row of list.querySelectorAll(".msg-row[data-rowid]")) {
+    const message = S.chat.messages.find((item) => item.id === row.dataset.rowid);
+    if (!message) continue;
+    const stack = row.querySelector(".msg-stack");
+    if (!stack) continue;
+    const html = chatMetaHTML(message);
+    const current = stack.querySelector(".msg-meta");
+    if (current) {
+      if (html) current.outerHTML = html;
+      else current.remove();
+    } else if (html) {
+      stack.insertAdjacentHTML("beforeend", html);
+    }
+  }
+}
+
+// 在聊天已经打开时做增量更新：不重建输入框和整个应用，
+// 避免对方回复时页面像“重启”一样闪一下。
+function refreshChatLive(options = {}) {
+  const list = $("#messageList");
+  if (!list || currentApp() !== "chat") {
+    refreshApp("chat");
+    return;
+  }
+  const stick = options.forceScroll ?? chatListNearBottom();
+  refreshChatReadMarks();
+  syncChatTypingRow();
+  refreshChatStatusLine();
+  const speak = $("#chatSpeakBtn");
+  if (speak) speak.classList.toggle("typing", Boolean(ui.typing));
+  if (stick) list.scrollTop = list.scrollHeight;
+}
+
+function appendChatRow(message) {
+  const list = $("#messageList");
+  if (!list) return false;
+  const stick = chatListNearBottom();
+  const typing = list.querySelector(".typing-row");
+  if (typing) typing.remove();
+  const index = S.chat.messages.indexOf(message);
+  const previous = index > 0 ? S.chat.messages[index - 1] : null;
+  const newDay = !previous
+    || dateKey(new Date(previous.timestamp)) !== dateKey(new Date(message.timestamp));
+  if (newDay) {
+    const divider = document.createElement("div");
+    divider.className = "date-divider";
+    divider.textContent = formatDateDivider(message.timestamp);
+    list.appendChild(divider);
+  }
+  const holder = document.createElement("div");
+  holder.innerHTML = messageHTML(message).trim();
+  const node = holder.firstElementChild;
+  if (!node) return false;
+  if (node.classList.contains("msg-row")) node.classList.add("msg-enter");
+  list.appendChild(node);
+  if (ui.typing) syncChatTypingRow();
+  if (stick) list.scrollTop = list.scrollHeight;
+  return true;
 }
 
 function renderChatApp() {
@@ -3662,7 +3758,19 @@ function sendUserText(raw) {
   ui.draft = "";
   ui.quoteId = null;
   saveState();
-  refreshApp("chat");
+  if (currentApp() === "chat" && $("#messageList")) {
+    appendChatRow(sent);
+    const input = $("#chatInput");
+    if (input) {
+      input.value = "";
+      input.style.height = "auto";
+    }
+    $("#chatSendBtn")?.classList.remove("ready");
+    $("#clearQuote")?.closest(".composer-quote")?.remove();
+    refreshChatLive({ forceScroll: true });
+  } else {
+    refreshApp("chat");
+  }
   scheduleReadIgnore();
 }
 
@@ -3680,7 +3788,7 @@ function scheduleReadIgnore() {
   ui.typing = false;
   saveState();
   scheduleReplyTimer();
-  refreshApp("chat");
+  refreshChatLive();
   return true;
 }
 
@@ -3697,7 +3805,12 @@ function appendPartnerMessage(message, options = {}) {
   S.chat.messages.push(full);
   markUserMessagesRead();
   saveState();
-  refreshApp("chat");
+  if (currentApp() === "chat" && $("#messageList")) {
+    appendChatRow(full);
+    refreshChatLive({ forceScroll: false });
+  } else if (currentApp() === "chat") {
+    refreshApp("chat");
+  }
   if (currentApp() !== "chat") addBadge("chat");
   if (options.notify !== false) notifyPartner(full);
   return full;
@@ -3770,7 +3883,7 @@ function triggerPartnerReply(source = "speak", options = {}) {
   };
   ui.typing = true;
   saveState();
-  refreshApp("chat");
+  refreshChatLive();
   scheduleReplyTimer();
 }
 
@@ -3804,7 +3917,7 @@ async function deliverPendingReply() {
 
   if (pending.source === "questionnaire") {
     ui.typing = false;
-    refreshApp("chat");
+    refreshChatLive();
     await deliverQuestionnaireAnswer(pending.questionnaireId);
     scheduleProactiveChat();
     return;
@@ -3814,7 +3927,7 @@ async function deliverPendingReply() {
   for (let index = 0; index < replies.length; index += 1) {
     if (index > 0) {
       ui.typing = true;
-      refreshApp("chat");
+      refreshChatLive();
       await sleep(randInt(650, 1200));
     }
     ui.typing = false;
@@ -3835,7 +3948,7 @@ async function deliverPendingReply() {
   }
 
   ui.typing = false;
-  refreshApp("chat");
+  refreshChatLive();
 
   if (pending.source === "proactive") {
     S.chat.nextProactiveAt = nextProactiveTimestamp();
