@@ -148,6 +148,8 @@ const STORAGE_KEY = "mengjian.dream.phone.v1";
 const STORAGE_META_KEY = `${STORAGE_KEY}.meta`;
 const STORAGE_CORRUPT_KEY = `${STORAGE_KEY}.corrupt`;
 const CHAT_STORAGE_KEY = `${STORAGE_KEY}.chat`;
+const SESSION_UI_KEY = "mengjian.session.ui.v1";
+const SESSION_INTRO_KEY = "mengjian.session.intro.v1";
 const IDB_NAME = "mengjian-dream-phone";
 const IDB_STORE = "state";
 const IDB_MEDIA_STORE = "media";
@@ -217,7 +219,14 @@ let autoBackupTimer = null;
 // 在退出或后台切回时用过期快照覆盖更新的数据。
 let baseStamp = 0;
 let bootHadLocalState = false;
+let bootInteracted = false;
 const mediaCache = new Map();
+
+// 记录用户是否已经开始操作本次页面。备用存储恢复/刷新只在“页面刚打开、
+// 用户还没动过”时进行，避免用旧快照把正在进行的操作覆盖掉。
+["pointerdown", "keydown", "touchstart"].forEach((type) => {
+  document.addEventListener(type, () => { bootInteracted = true; }, { capture: true, passive: true });
+});
 
 /* ---------- Defaults ---------- */
 
@@ -553,7 +562,7 @@ function openStateDB() {
         // 移动端首次打开 IndexedDB 可能超过等待时间。此时再补做一次备份，
         // 本地没有数据时优先尝试从备用存储恢复。
         stateDBPromise = Promise.resolve(db);
-        restoreFromIndexedDb({ force: !bootHadLocalState })
+        restoreFromIndexedDb({ respectInteraction: true })
           .then((changed) => {
             if (!changed) return;
             // 把恢复出来的数据立刻写回本地，避免下次启动时被默认数据盖过。
@@ -938,6 +947,7 @@ async function restoreFromIndexedDb(options = {}) {
   if (!db) return false;
   idbRestored = true;
   const force = Boolean(options.force);
+  const allowEmpty = options.allowEmpty !== false;
   const [mainRecord, chatRecord] = await Promise.all([idbGet("main"), idbGet("chat")]);
   let changed = false;
   let idbState = null;
@@ -958,7 +968,11 @@ async function restoreFromIndexedDb(options = {}) {
   const chatStamp = Number(chatRecord?.savedAt) || 0;
   const chatMessages = Array.isArray(chatRecord?.messages) ? chatRecord.messages : null;
   const currentStamp = Number(S.savedAt) || 0;
-  const localEmpty = !bootHadLocalState;
+  // 只在“启动时本地确实没有数据”时才把空本地视为需要恢复。延迟补做恢复时
+  // 额外要求用户还没开始操作，避免页面用起来之后被旧快照覆盖。
+  const localEmpty = allowEmpty
+    && !bootHadLocalState
+    && (options.respectInteraction ? !bootInteracted : true);
 
   if (idbState && (force || localEmpty || idbStamp > currentStamp + 20)) {
     S = deepMerge(makeDefaultState(), idbState);
@@ -2951,6 +2965,7 @@ function openApp(id, options = {}) {
 function backApp() {
   ui.appStack.pop();
   if (!ui.appStack.length) {
+    clearSessionUi();
     $("#appLayer")?.classList.remove("active");
     setTimeout(() => {
       const layer = $("#appLayer");
@@ -2964,6 +2979,46 @@ function backApp() {
 
 function currentApp() {
   return ui.appStack[ui.appStack.length - 1] || null;
+}
+
+// 把当前所在页面记在 sessionStorage。页面若被浏览器回收/刷新，回来时仍停在
+// 原来的应用里，而不是像“重启”一样回到桌面。
+function readSessionUi() {
+  try {
+    const raw = sessionStorage.getItem(SESSION_UI_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!isObject(parsed) || !Array.isArray(parsed.stack)) return null;
+    const stack = parsed.stack.filter((id) => typeof id === "string" && APP_MAP[id]).slice(-4);
+    if (!stack.length) return null;
+    return { stack, homeRoomView: parsed.homeRoomView };
+  } catch (error) {
+    return null;
+  }
+}
+
+function saveSessionUi() {
+  if (!ui.appStack.length) return;
+  try {
+    sessionStorage.setItem(SESSION_UI_KEY, JSON.stringify({
+      stack: ui.appStack.filter((id) => APP_MAP[id]).slice(-4),
+      homeRoomView: ui.homeRoomView,
+    }));
+  } catch (error) {}
+}
+
+function clearSessionUi() {
+  try { sessionStorage.removeItem(SESSION_UI_KEY); } catch (error) {}
+}
+
+function restoreSessionUi() {
+  const saved = readSessionUi();
+  if (!saved) return false;
+  ui.appStack = saved.stack;
+  if (["room", "deep", "whispers"].includes(saved.homeRoomView)) ui.homeRoomView = saved.homeRoomView;
+  renderApp();
+  $("#appLayer")?.classList.add("active");
+  return true;
 }
 
 function refreshApp(id) {
@@ -2999,6 +3054,7 @@ function renderApp() {
   if (backButton) backButton.addEventListener("click", backApp);
 
   bindCurrentApp(id);
+  saveSessionUi();
 }
 
 function bindCurrentApp(id) {
@@ -3206,6 +3262,15 @@ function startIntro() {
   const stars = $("#introStars");
   const line = $("#introLine");
   if (!intro) return;
+  // 同一个标签页里刷新/被浏览器回收后重开时，不再重播开屏，避免像“重启”。
+  let introSeen = false;
+  try { introSeen = sessionStorage.getItem(SESSION_INTRO_KEY) === "1"; } catch (error) {}
+  if (introSeen) {
+    intro.style.display = "none";
+    ui.introDone = true;
+    return;
+  }
+  try { sessionStorage.setItem(SESSION_INTRO_KEY, "1"); } catch (error) {}
   if (line) line.textContent = `${S.profile.partnerName || "他"} 正在靠近`;
   if (stars) {
     const fragment = document.createDocumentFragment();
@@ -3312,13 +3377,8 @@ function requestNotificationPermission() {
 
 const voiceState = {
   active: false,
-  target: "",
-  recorder: null,
-  stream: null,
-  chunks: [],
-  startedAt: 0,
-  transcript: "",
-  recognition: null,
+  // 每次录音都用独立 session，这样上一次还在收尾时马上录下一条也不会串数据。
+  session: null,
   timer: null,
 };
 
@@ -3329,6 +3389,23 @@ function voiceAudioSrc(message) {
   if (!message) return "";
   if (message.mediaKey) return mediaCache.get(message.mediaKey) || message.audio || "";
   return typeof message.audio === "string" ? message.audio : "";
+}
+
+function voiceTranscriptText(message) {
+  return normalizeText(message?.transcript || message?.text || "");
+}
+
+function voiceQuoteText(message) {
+  const transcript = voiceTranscriptText(message);
+  if (transcript) return `[语音] ${transcript}`;
+  const duration = clamp(Number(message?.duration) || 1, 1, 60);
+  return `[语音 ${duration}″]`;
+}
+
+function voiceTranscriptHTML(message) {
+  if (!message?.transcriptVisible) return "";
+  const text = voiceTranscriptText(message);
+  return `<div class="voice-transcript">${text ? escapeHTML(text) : "没有听清，再靠近一点说一遍吧"}</div>`;
 }
 
 function voiceBarHTML(message, isMe) {
@@ -3356,7 +3433,7 @@ function blobToDataURL(blob) {
   });
 }
 
-function showVoiceOverlay() {
+function showVoiceOverlay(session) {
   if (!voiceOverlay) {
     voiceOverlay = document.createElement("div");
     voiceOverlay.className = "voice-recording";
@@ -3366,8 +3443,8 @@ function showVoiceOverlay() {
   voiceOverlay.innerHTML = `<span class="rec-dot"></span><span class="rec-time">0″</span><span class="rec-hint">松开发送</span>`;
   clearInterval(voiceState.timer);
   voiceState.timer = setInterval(() => {
-    if (!voiceState.active || !voiceOverlay) return;
-    const seconds = clamp(Math.round((Date.now() - voiceState.startedAt) / 1000), 0, 60);
+    if (!session || voiceState.session !== session || !voiceOverlay) return;
+    const seconds = clamp(Math.floor((Date.now() - session.startedAt) / 1000), 0, 60);
     const time = voiceOverlay.querySelector(".rec-time");
     if (time) time.textContent = `${seconds}″`;
   }, 200);
@@ -3379,32 +3456,106 @@ function hideVoiceOverlay() {
   if (voiceOverlay) voiceOverlay.hidden = true;
 }
 
-function startVoiceRecognition() {
-  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Recognition) return;
-  try {
-    const recognition = new Recognition();
-    recognition.lang = "zh-CN";
-    recognition.interimResults = true;
-    recognition.continuous = true;
-    recognition.onresult = (event) => {
-      let text = "";
-      for (let index = 0; index < event.results.length; index += 1) {
-        text += event.results[index][0].transcript;
-      }
-      voiceState.transcript = text.trim();
-    };
-    recognition.onerror = () => {};
-    recognition.start();
-    voiceState.recognition = recognition;
-  } catch (error) {}
+function foldRecognitionInstance(session) {
+  if (!session) return;
+  if (session.instanceText) {
+    session.finalTranscript = normalizeText(`${session.finalTranscript || ""}${session.instanceText}`);
+    session.instanceText = "";
+  }
+  session.transcript = normalizeText(session.finalTranscript || session.transcript || "");
 }
 
-function stopVoiceRecognition() {
-  const recognition = voiceState.recognition;
-  voiceState.recognition = null;
-  if (!recognition) return;
-  try { recognition.stop(); } catch (error) {}
+// 浏览器识别会在静音时自动 onend，也可能中途重启。这里把每次识别实例的文字
+// 累加进 session，等真正松手时再统一取，避免只取到最后一段或空结果。
+function startVoiceRecognition(session) {
+  if (!session) return;
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) return;
+  session.alive = true;
+  session.stopRequested = false;
+
+  const spawn = () => {
+    if (!session.alive || session.stopRequested || session.recognitionDisabled) return;
+    let recognition = null;
+    try {
+      recognition = new Recognition();
+      recognition.lang = "zh-CN";
+      recognition.interimResults = true;
+      recognition.continuous = true;
+      recognition.maxAlternatives = 1;
+      recognition.onresult = (event) => {
+        // 不能拿 voiceState.session 判断：松手时它已经被清空，而浏览器往往
+        // 正是在 stop() 之后才补发最后一段结果。
+        if (session.recognitionResolved) return;
+        let text = "";
+        for (let index = 0; index < event.results.length; index += 1) {
+          const result = event.results[index];
+          if (result && result[0]) text += result[0].transcript || "";
+        }
+        session.instanceText = text;
+        session.transcript = normalizeText(`${session.finalTranscript || ""}${text}`);
+      };
+      recognition.onerror = (event) => {
+        const reason = event?.error || "";
+        if (["not-allowed", "service-not-allowed", "audio-capture"].includes(reason)) {
+          session.recognitionDisabled = true;
+        }
+      };
+      recognition.onend = () => {
+        if (session.recognition === recognition) session.recognition = null;
+        foldRecognitionInstance(session);
+        if (session.recognitionDone) {
+          session.recognitionDone();
+          return;
+        }
+        if (session.alive && !session.stopRequested && !session.recognitionDisabled) {
+          session.restartTimer = setTimeout(spawn, 180);
+        }
+      };
+      recognition.start();
+      session.recognition = recognition;
+    } catch (error) {
+      session.recognition = null;
+      if (session.alive && !session.stopRequested) {
+        session.restartTimer = setTimeout(spawn, 500);
+      }
+    }
+  };
+
+  spawn();
+}
+
+function stopVoiceRecognition(session) {
+  return new Promise((resolve) => {
+    if (!session) return resolve("");
+    session.stopRequested = true;
+    if (session.restartTimer) {
+      clearTimeout(session.restartTimer);
+      session.restartTimer = null;
+    }
+    if (session.recognitionResolved) return resolve(normalizeText(session.finalTranscript || session.transcript || ""));
+    const finish = () => {
+      if (session.recognitionResolved) return;
+      session.recognitionResolved = true;
+      if (session.recognitionStopTimer) {
+        clearTimeout(session.recognitionStopTimer);
+        session.recognitionStopTimer = null;
+      }
+      foldRecognitionInstance(session);
+      session.recognitionDone = null;
+      resolve(normalizeText(session.finalTranscript || session.transcript || ""));
+    };
+    session.recognitionDone = finish;
+    const recognition = session.recognition;
+    if (!recognition) return finish();
+    // stop() 之后还会补发最后一段 final result，给它一点时间。
+    session.recognitionStopTimer = setTimeout(finish, 900);
+    try {
+      recognition.stop();
+    } catch (error) {
+      finish();
+    }
+  });
 }
 
 async function startVoiceRecording(target) {
@@ -3442,68 +3593,118 @@ async function startVoiceRecording(target) {
     toast("这个浏览器不能录音");
     return false;
   }
+  const session = {
+    target,
+    recorder,
+    stream,
+    chunks: [],
+    startedAt: Date.now(),
+    transcript: "",
+    finalTranscript: "",
+    instanceText: "",
+    recognition: null,
+    recognitionDone: null,
+    recognitionResolved: false,
+    recognitionDisabled: false,
+    recognitionStopTimer: null,
+    restartTimer: null,
+    alive: true,
+    stopRequested: false,
+  };
   voiceState.active = true;
-  voiceState.target = target;
-  voiceState.recorder = recorder;
-  voiceState.stream = stream;
-  voiceState.chunks = [];
-  voiceState.startedAt = Date.now();
-  voiceState.transcript = "";
+  voiceState.session = session;
   recorder.ondataavailable = (event) => {
-    if (event.data && event.data.size) voiceState.chunks.push(event.data);
+    if (event.data && event.data.size) session.chunks.push(event.data);
   };
   try {
     recorder.start();
   } catch (error) {
     voiceState.active = false;
-    recorder = null;
+    voiceState.session = null;
     stream.getTracks().forEach((track) => track.stop());
     toast("这个浏览器不能录音");
     return false;
   }
-  startVoiceRecognition();
-  showVoiceOverlay();
+  startVoiceRecognition(session);
+  showVoiceOverlay(session);
   return true;
 }
 
 async function stopVoiceRecording({ cancel = false } = {}) {
-  if (!voiceState.active || !voiceState.recorder) return null;
-  const state = voiceState;
-  state.active = false;
+  const session = voiceState.session;
+  if (!session || !voiceState.active) return null;
+  voiceState.active = false;
+  voiceState.session = null;
+  session.alive = false;
   hideVoiceOverlay();
-  stopVoiceRecognition();
-  const duration = clamp(Math.round((Date.now() - state.startedAt) / 1000), 1, 60);
-  return new Promise((resolve) => {
+  const duration = clamp(Math.max(1, Math.round((Date.now() - session.startedAt) / 1000)), 1, 60);
+
+  const transcriptPromise = stopVoiceRecognition(session);
+  const audioPromise = new Promise((resolve) => {
     let settled = false;
     const finish = async () => {
       if (settled) return;
       settled = true;
-      try { state.stream?.getTracks().forEach((track) => track.stop()); } catch (error) {}
       if (cancel) {
-        resolve(null);
+        resolve("");
         return;
       }
       try {
-        await sleep(320);
-        const blob = new Blob(state.chunks, { type: state.recorder?.mimeType || "audio/webm" });
+        await sleep(260);
+        const blob = new Blob(session.chunks, { type: session.recorder?.mimeType || "audio/webm" });
         const audio = blob.size ? await blobToDataURL(blob) : "";
-        resolve(audio ? { audio, duration, transcript: state.transcript.trim() } : null);
+        resolve(audio || "");
       } catch (error) {
-        resolve(null);
+        resolve("");
       }
     };
-    try {
-      state.recorder.onstop = finish;
-      if (state.recorder.state === "inactive") finish();
-      else state.recorder.stop();
-    } catch (error) {
+    const guard = setTimeout(finish, 1600);
+    const done = () => {
+      clearTimeout(guard);
       finish();
+    };
+    try {
+      session.recorder.onstop = done;
+      if (session.recorder.state === "inactive") done();
+      else session.recorder.stop();
+    } catch (error) {
+      done();
     }
   });
+
+  const [audio, transcript] = await Promise.all([audioPromise, transcriptPromise]);
+  try { session.stream?.getTracks().forEach((track) => track.stop()); } catch (error) {}
+  if (cancel || !audio) return null;
+  return {
+    audio,
+    duration,
+    transcript: normalizeText(transcript || session.finalTranscript || session.transcript || ""),
+  };
+}
+
+function quoteFromMessage(message) {
+  if (!message) return null;
+  if (message.type === "voice") {
+    return { id: message.id, sender: message.sender, type: "voice", text: voiceQuoteText(message) };
+  }
+  if (message.type === "text" && normalizeText(message.text)) {
+    return { id: message.id, sender: message.sender, type: "text", text: message.text };
+  }
+  return null;
+}
+
+function takeChatQuote() {
+  if (!ui.quoteId) return null;
+  const target = S.chat.messages.find((message) => message.id === ui.quoteId);
+  const quote = quoteFromMessage(target);
+  if (!quote) ui.quoteId = null;
+  return quote;
 }
 
 async function sendUserVoice(target, result) {
   if (!result?.audio) return;
+  const transcript = normalizeText(result.transcript || "");
+  const quote = target === "chat" ? takeChatQuote() : null;
   const id = target === "chat" ? uid("m") : uid("dc");
   const mediaKey = `voice:${id}`;
   const stored = await mediaPut(mediaKey, result.audio);
@@ -3511,8 +3712,9 @@ async function sendUserVoice(target, result) {
     id,
     sender: "me",
     type: "voice",
-    text: result.transcript || "",
-    transcript: result.transcript || "",
+    text: transcript,
+    transcript,
+    transcriptVisible: false,
     duration: result.duration,
     timestamp: Date.now(),
     mediaKey: stored ? mediaKey : "",
@@ -3520,7 +3722,7 @@ async function sendUserVoice(target, result) {
   };
   if (target === "chat") {
     message.read = false;
-    message.quote = null;
+    message.quote = quote;
     S.chat.messages.push(message);
     ui.quoteId = null;
     saveState();
@@ -3535,72 +3737,137 @@ async function sendUserVoice(target, result) {
   if (list) list.scrollTop = list.scrollHeight;
 }
 
-function bindHoldToTalk(button, target) {
-  if (!button) return;
+// 按住说话绑定在整个输入栏上：轻点输入框仍然正常打字，移动超过阈值则视为
+// 选择文字并取消，只有稳定长按才会进入录音。
+function bindHoldToTalk(container, target) {
+  if (!container) return;
+  if (container.dataset.holdBound === "1") return;
+  container.dataset.holdBound = "1";
+
+  const voiceButton = container.querySelector(".voice-btn, .deep-voice-btn");
   let pressed = false;
   let holdTimer = null;
+  let activePointer = null;
+  let startX = 0;
+  let startY = 0;
+  let moved = false;
   let windowRelease = null;
+  let windowMove = null;
 
-  const clearWindowRelease = () => {
-    if (!windowRelease) return;
-    window.removeEventListener("pointerup", windowRelease, true);
-    window.removeEventListener("pointercancel", windowRelease, true);
-    windowRelease = null;
+  const setState = (state) => {
+    container.classList.toggle("holding", state === "holding" || state === "recording");
+    container.classList.toggle("recording", state === "recording");
+    if (voiceButton) {
+      voiceButton.classList.toggle("holding", state === "holding");
+      voiceButton.classList.toggle("recording", state === "recording");
+    }
+  };
+
+  const cleanup = () => {
+    if (windowRelease) {
+      window.removeEventListener("pointerup", windowRelease, true);
+      window.removeEventListener("pointercancel", windowRelease, true);
+      windowRelease = null;
+    }
+    if (windowMove) {
+      window.removeEventListener("pointermove", windowMove, true);
+      windowMove = null;
+    }
+    if (holdTimer) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+    }
+  };
+
+  const isRecordingHere = () => voiceState.active && voiceState.session?.target === target;
+
+  const finish = async (event) => {
+    if (activePointer !== null && event?.pointerId !== undefined && event.pointerId !== activePointer) return;
+    const recording = !holdTimer && isRecordingHere();
+    pressed = false;
+    activePointer = null;
+    cleanup();
+    setState("");
+    if (!recording) return;
+    const result = await stopVoiceRecording();
+    if (result?.audio) await sendUserVoice(target, result);
+  };
+
+  const cancelHold = async () => {
+    const recording = !holdTimer && isRecordingHere();
+    pressed = false;
+    activePointer = null;
+    cleanup();
+    setState("");
+    if (recording) await stopVoiceRecording({ cancel: true });
   };
 
   const start = (event) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     if (voiceState.active) return;
-    event.preventDefault();
+    if (activePointer !== null) return;
+    const button = event.target.closest("button");
+    if (button && !button.classList.contains("voice-btn") && !button.classList.contains("deep-voice-btn")) return;
+    const isField = Boolean(event.target.closest("textarea, input"));
+    // 输入框保留正常的聚焦、选词和光标移动，不在这里阻止默认行为。
+    if (!isField) event.preventDefault();
     pressed = true;
-    button.classList.add("holding");
-    try { button.setPointerCapture?.(event.pointerId); } catch (error) {}
-    // 页面可能在录音时重新渲染，把按钮换掉；把松手事件挂到 window 上才不会漏掉。
-    clearWindowRelease();
-    windowRelease = () => finish();
+    moved = false;
+    activePointer = event.pointerId;
+    startX = event.clientX;
+    startY = event.clientY;
+    setState("holding");
+    // 页面可能随时重渲染，松手事件挂到 window 上才不会漏掉。
+    windowRelease = (releaseEvent) => {
+      if (releaseEvent.type === "pointercancel") cancelHold();
+      else finish(releaseEvent);
+    };
+    windowMove = (moveEvent) => {
+      if (moveEvent.pointerId !== activePointer) return;
+      if (Math.abs(moveEvent.clientX - startX) > 12 || Math.abs(moveEvent.clientY - startY) > 12) {
+        moved = true;
+        if (holdTimer) {
+          clearTimeout(holdTimer);
+          holdTimer = null;
+          cancelHold();
+        }
+      }
+    };
     window.addEventListener("pointerup", windowRelease, true);
     window.addEventListener("pointercancel", windowRelease, true);
+    window.addEventListener("pointermove", windowMove, true);
     holdTimer = setTimeout(async () => {
       holdTimer = null;
+      if (!pressed || moved) {
+        setState("");
+        return;
+      }
+      if (isField) {
+        try { event.target.blur(); } catch (error) {}
+      }
       const started = await startVoiceRecording(target);
       if (!started) {
-        button.classList.remove("holding", "recording");
-        clearWindowRelease();
+        pressed = false;
+        activePointer = null;
+        cleanup();
+        setState("");
         return;
       }
       if (!pressed) {
         await stopVoiceRecording({ cancel: true });
-        button.classList.remove("holding", "recording");
-        clearWindowRelease();
+        cleanup();
+        setState("");
         return;
       }
-      button.classList.add("recording");
-    }, 260);
+      setState("recording");
+    }, 320);
   };
 
-  const finish = async () => {
-    pressed = false;
-    clearWindowRelease();
-    if (holdTimer) {
-      clearTimeout(holdTimer);
-      holdTimer = null;
-      button.classList.remove("holding");
-      return;
-    }
-    if (!voiceState.active || voiceState.target !== target) {
-      button.classList.remove("holding", "recording");
-      return;
-    }
-    button.classList.remove("holding", "recording");
-    const result = await stopVoiceRecording();
-    if (result?.audio) await sendUserVoice(target, result);
-  };
-
-  button.addEventListener("pointerdown", start);
-  button.addEventListener("pointerup", finish);
-  button.addEventListener("pointercancel", finish);
-  button.addEventListener("contextmenu", (event) => event.preventDefault());
-  button.addEventListener("dragstart", (event) => event.preventDefault());
+  container.addEventListener("pointerdown", start);
+  container.addEventListener("contextmenu", (event) => {
+    if (voiceState.active || event.target.closest(".voice-btn, .deep-voice-btn")) event.preventDefault();
+  });
+  container.addEventListener("dragstart", (event) => event.preventDefault());
 }
 
 function findVoiceMessage(scope, id) {
@@ -3679,13 +3946,39 @@ function playVoiceMessage(message, bar) {
   toast("语音已丢失");
 }
 
-function openVoiceTranscript(message) {
-  const text = normalizeText(message?.transcript || message?.text || "");
-  showSheet({
-    title: "语音",
-    body: `<div class="soft-panel" style="font-size:13px;line-height:1.8;white-space:pre-wrap">${text ? escapeHTML(text) : "没有听清"}</div>`,
-    actions: `<button class="btn ghost" data-sheet-close>关闭</button>`,
+function refreshVoiceScope(scope) {
+  if (scope === "deep") {
+    if (currentApp() !== "homeRoom" || ui.homeRoomView !== "deep") return;
+    const before = $("#deepMessages");
+    const atBottom = before ? before.scrollHeight - before.scrollTop - before.clientHeight < 90 : true;
+    const top = before?.scrollTop || 0;
+    renderApp();
+    requestAnimationFrame(() => {
+      const next = $("#deepMessages");
+      if (next) next.scrollTop = atBottom ? next.scrollHeight : top;
+    });
+    return;
+  }
+  const before = $("#messageList");
+  const atBottom = before ? before.scrollHeight - before.scrollTop - before.clientHeight < 90 : true;
+  const top = before?.scrollTop || 0;
+  refreshApp("chat");
+  requestAnimationFrame(() => {
+    const next = $("#messageList");
+    if (next) next.scrollTop = atBottom ? next.scrollHeight : top;
   });
+}
+
+function toggleVoiceTranscript(message, scope = "chat") {
+  if (!message) return;
+  if (!normalizeText(message.transcript)) message.transcript = normalizeText(message.text);
+  if (!normalizeText(message.transcript)) {
+    toast("这条语音没有识别出文字");
+    return;
+  }
+  message.transcriptVisible = !message.transcriptVisible;
+  saveState();
+  refreshVoiceScope(scope);
 }
 
 function bindVoiceBars(root, scope) {
@@ -3695,6 +3988,10 @@ function bindVoiceBars(root, scope) {
     bar.dataset.voiceBound = "1";
     let pressTimer = null;
     let longPressed = false;
+    let moved = false;
+    let pointerId = null;
+    let startX = 0;
+    let startY = 0;
     const clearTimer = () => {
       if (pressTimer) {
         clearTimeout(pressTimer);
@@ -3704,24 +4001,43 @@ function bindVoiceBars(root, scope) {
     bar.addEventListener("pointerdown", (event) => {
       if (event.pointerType === "mouse" && event.button !== 0) return;
       longPressed = false;
+      moved = false;
+      pointerId = event.pointerId;
+      startX = event.clientX;
+      startY = event.clientY;
       clearTimer();
       pressTimer = setTimeout(() => {
         pressTimer = null;
         longPressed = true;
         const message = findVoiceMessage(scope, bar.dataset.voiceId);
-        if (message) openVoiceTranscript(message);
-      }, 560);
+        if (message) openMessageActions(message, scope);
+      }, 520);
+    });
+    bar.addEventListener("pointermove", (event) => {
+      if (event.pointerId !== pointerId) return;
+      if (Math.abs(event.clientX - startX) > 10 || Math.abs(event.clientY - startY) > 10) {
+        moved = true;
+        clearTimer();
+      }
     });
     bar.addEventListener("pointerup", () => {
       clearTimer();
+      pointerId = null;
       if (longPressed) {
         longPressed = false;
+        return;
+      }
+      if (moved) {
+        moved = false;
         return;
       }
       const message = findVoiceMessage(scope, bar.dataset.voiceId);
       if (message) playVoiceMessage(message, bar);
     });
-    bar.addEventListener("pointercancel", clearTimer);
+    bar.addEventListener("pointercancel", () => {
+      pointerId = null;
+      clearTimer();
+    });
     bar.addEventListener("pointerleave", clearTimer);
     bar.addEventListener("contextmenu", (event) => event.preventDefault());
   });
@@ -3827,7 +4143,7 @@ function messageHTML(message) {
       </button>
     `;
   } else if (message.type === "voice") {
-    content = voiceBarHTML(message, isMe);
+    content = `${voiceBarHTML(message, isMe)}${voiceTranscriptHTML(message)}`;
   } else if (message.type === "note") {
     return `
       <div class="note-row" data-rowid="${message.id}">
@@ -3943,10 +4259,11 @@ function composerQuoteHTML() {
     ui.quoteId = null;
     return "";
   }
+  const label = message.type === "voice" ? voiceQuoteText(message) : message.text;
   return `
     <div class="composer-quote">
       ${icon("quote", 12)}
-      <span>${escapeHTML(message.sender === "me" ? message.text : `${S.profile.partnerName || "他"}：${message.text}`)}</span>
+      <span>${escapeHTML(message.sender === "me" ? label : `${S.profile.partnerName || "他"}：${label}`)}</span>
       <button id="clearQuote" aria-label="取消引用">${icon("close", 12)}</button>
     </div>
   `;
@@ -4019,7 +4336,7 @@ function renderChatApp() {
 
       <div class="composer-wrap">
         ${composerQuoteHTML()}
-        <div class="composer">
+        <div class="composer" id="chatComposer">
           <button class="plus-btn" id="chatPlusBtn" aria-label="更多功能">${icon("plus", 19)}</button>
           <div class="input-shell">
             <textarea id="chatInput" rows="1" placeholder="说点什么…">${escapeHTML(ui.draft)}</textarea>
@@ -4063,7 +4380,7 @@ function bindChatApp() {
   }
 
   sendButton?.addEventListener("click", () => sendUserText(input?.value || ""));
-  bindHoldToTalk($("#chatVoiceBtn"), "chat");
+  bindHoldToTalk($("#chatComposer") || $("#chatVoiceBtn"), "chat");
   bindVoiceBars(list, "chat");
   $("#chatSpeakBtn")?.addEventListener("click", () => triggerPartnerReply("speak"));
   $("#chatPlusBtn")?.addEventListener("click", openPlusMenu);
@@ -4120,13 +4437,7 @@ function sendUserText(raw) {
     if (last && last.sender === "me" && last.type === "voice") triggerPartnerReply("speak");
     return;
   }
-  let quote = null;
-  if (ui.quoteId) {
-    const target = S.chat.messages.find((message) => message.id === ui.quoteId);
-    if (target && target.type === "text") {
-      quote = { id: target.id, sender: target.sender, text: target.text };
-    }
-  }
+  const quote = takeChatQuote();
   S.chat.messages.push({
     id: uid("m"),
     sender: "me",
@@ -4518,20 +4829,28 @@ function openGiftMessage(messageId) {
   });
 }
 
-function openMessageActions(message) {
+function openMessageActions(message, scope = "chat") {
   const time = formatFullTime(message.timestamp);
   const actions = [];
-  if (message.type === "text") {
+  const isVoice = message.type === "voice";
+  const transcript = isVoice ? normalizeText(message.transcript || message.text) : "";
+
+  if (isVoice) {
+    actions.push(`<button class="action-item" data-action="transcript">${icon(message.transcriptVisible ? "eyeOff" : "eye", 17)}${message.transcriptVisible ? "隐藏文字" : "转文字"}</button>`);
+  }
+  if (scope === "chat" && (message.type === "text" || isVoice)) {
     actions.push(`<button class="action-item" data-action="quote">${icon("quote", 17)}引用回复</button>`);
-    if (message.sender === "me") {
+    if (message.type === "text" && message.sender === "me") {
       actions.push(`<button class="action-item" data-action="card">${icon("cards", 17)}加入字卡库</button>`);
     }
   }
-  if (normalizeText(message.text)) {
+  const memoryText = isVoice ? (transcript || voiceQuoteText(message)) : message.text;
+  if (scope === "chat" && normalizeText(memoryText)) {
     const saved = memoryExists("chat", message.id, "me");
     actions.push(`<button class="action-item" data-action="memory">${icon("album", 17)}${saved ? "取消收藏" : "收藏到回忆"}</button>`);
   }
-  actions.push(`<button class="action-item danger" data-action="delete">${icon("trash", 17)}删除消息</button>`);
+  const deleteLabel = message.sender === "me" ? "撤回消息" : "删除消息";
+  actions.push(`<button class="action-item danger" data-action="delete">${icon("trash", 17)}${deleteLabel}</button>`);
 
   showSheet({
     title: "消息",
@@ -4540,6 +4859,10 @@ function openMessageActions(message) {
       <div class="action-list">${actions.join("")}</div>
     `,
     onMount(host) {
+      host.querySelector('[data-action="transcript"]')?.addEventListener("click", () => {
+        closeSheet();
+        setTimeout(() => toggleVoiceTranscript(message, scope), 80);
+      });
       host.querySelector('[data-action="quote"]')?.addEventListener("click", () => {
         ui.quoteId = message.id;
         closeSheet();
@@ -4557,7 +4880,7 @@ function openMessageActions(message) {
         closeSheet();
         setTimeout(() => {
           const saved = toggleMemory("chat", message.id, {
-            content: message.text,
+            content: memoryText,
             author: message.sender,
             type: message.type,
             createdAt: message.timestamp,
@@ -4569,11 +4892,18 @@ function openMessageActions(message) {
       host.querySelector('[data-action="delete"]')?.addEventListener("click", () => {
         closeSheet();
         setTimeout(() => {
-          showConfirm("删除消息", "这条消息会从对话里消失。", "删除", () => {
-            S.chat.messages = S.chat.messages.filter((item) => item.id !== message.id);
-            if (ui.quoteId === message.id) ui.quoteId = null;
-            saveState();
-            refreshApp("chat");
+          showConfirm(deleteLabel, "这条消息会从对话里消失。", "确定", () => {
+            if (message.type === "voice") stopVoicePlayback();
+            if (scope === "deep") {
+              S.homeRoom.deepChat = (S.homeRoom.deepChat || []).filter((item) => item.id !== message.id);
+              saveState();
+              refreshVoiceScope("deep");
+            } else {
+              S.chat.messages = S.chat.messages.filter((item) => item.id !== message.id);
+              if (ui.quoteId === message.id) ui.quoteId = null;
+              saveState();
+              refreshApp("chat");
+            }
             cleanupMedia().catch(() => {});
           }, true);
         }, 100);
@@ -9512,6 +9842,7 @@ function resetAllData() {
     ui.appStack = [];
     ui.draft = "";
     ui.quoteId = null;
+    clearSessionUi();
     $("#appLayer")?.classList.remove("active");
     const layer = $("#appLayer");
     if (layer) layer.innerHTML = "";
@@ -10959,12 +11290,14 @@ function renderDeepChat() {
             const isVoice = message.type === "voice";
             return `
               <div class="deep-row ${isMe ? "me" : "them"}">
-                ${isVoice ? voiceBarHTML(message, isMe) : `<div class="deep-bubble">${escapeHTML(message.text)}</div>`}
+                ${isVoice
+                  ? `<div class="deep-voice ${isMe ? "me" : "them"}">${voiceBarHTML(message, isMe)}${voiceTranscriptHTML(message)}</div>`
+                  : `<div class="deep-bubble">${escapeHTML(message.text)}</div>`}
               </div>
             `;
           }).join("") : `<div class="empty">${icon("heart", 30)}<p>${locked ? "现在先休息一会儿" : "说一点真心话吧"}</p></div>`}
         </div>
-        <div class="deep-composer">
+        <div class="deep-composer" id="deepComposer">
           <input class="deep-input" id="deepInput" type="text" maxlength="200" value="${escapeAttr(ui.deepDraft || "")}" placeholder="${locked ? "现在不太适合深聊" : "说点什么"}" ${locked ? "disabled" : ""}>
           <button class="deep-voice-btn" id="deepVoiceBtn" aria-label="按住说话" ${locked ? "disabled" : ""}>${icon("mic", 18)}</button>
           <button class="deep-send" id="deepSendBtn" aria-label="发送" ${locked ? "disabled" : ""}>${icon("send", 18)}</button>
@@ -11088,7 +11421,7 @@ function bindHomeRoomApp() {
       renderApp();
     });
     $("#deepSendBtn")?.addEventListener("click", sendDeepChat);
-    bindHoldToTalk($("#deepVoiceBtn"), "deep");
+    bindHoldToTalk($("#deepComposer") || $("#deepVoiceBtn"), "deep");
     bindVoiceBars($("#deepMessages"), "deep");
     $("#deepInput")?.addEventListener("input", (event) => {
       ui.deepDraft = event.target.value;
@@ -12272,6 +12605,7 @@ async function init() {
   bindHomeEvents();
   startIntro();
   saveState();
+  restoreSessionUi();
 
   // 本地数据损坏时只提示一次异常；正常自动恢复保持静默，不弹提示。
   if (loadStateError) {
